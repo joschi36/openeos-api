@@ -19,6 +19,7 @@ import { Event, EventStatus } from '../../database/entities/event.entity';
 import { Organization } from '../../database/entities/organization.entity';
 import { EventPhaseService } from './event-phase.service';
 import { resolveShopHoursMode, shopAvailability } from './shop-availability';
+import { shopOffersTableService } from './shop-table-service';
 import { Category } from '../../database/entities/category.entity';
 import { Product } from '../../database/entities/product.entity';
 import { DeploymentService } from '../../common/services/deployment.service';
@@ -140,6 +141,9 @@ export class EventsShopPublicController {
           // Ort“ statt der Karte.
           operatingMode: getOperatingMode(organization),
           onlineOrderingAvailable: !isOrdersOnly(organization),
+          // „An den Tisch“ nur, wenn die Veranstaltung Tische hat; bei
+          // „Keine Tische (Thekenbetrieb)“ zeigt der Shop nur die Abholung.
+          tableService: shopOffersTableService(event),
         },
         // Impressum und Datenschutz des Vereins (er verkauft) plus die
         // Plattform-Links von OpenEOS — nur diese Felder, nichts sonst aus

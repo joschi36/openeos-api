@@ -28,6 +28,7 @@ import { ConfigService } from '@nestjs/config';
 import { Repository, In } from 'typeorm';
 import { Public } from '../../common/decorators/public.decorator';
 import { shopAvailability } from './shop-availability';
+import { shopOffersTableService } from './shop-table-service';
 import { EventPhaseService } from './event-phase.service';
 import {
   Event,
@@ -389,6 +390,16 @@ export class EventsShopCheckoutController {
       throw new BadRequestException({
         code: 'EMPTY_CART',
         message: 'Der Warenkorb ist leer',
+      });
+    }
+    if (
+      body.fulfillmentType === ShopCheckoutFulfillment.TABLE_SERVICE &&
+      !shopOffersTableService(event)
+    ) {
+      throw new BadRequestException({
+        code: 'TABLE_SERVICE_UNAVAILABLE',
+        message:
+          'Diese Veranstaltung hat keinen Tischservice. Bitte hol deine Bestellung an der Theke ab.',
       });
     }
 
