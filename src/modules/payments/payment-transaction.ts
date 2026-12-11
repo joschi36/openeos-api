@@ -1,0 +1,136 @@
+import { ConflictException } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import {
+  Payment,
+  PaymentMethod,
+  PaymentProvider,
+  PaymentTransactionStatus,
+} from '../../database/entities/payment.entity';
+import { TokenTransaction } from '../../database/entities/token-transaction.entity';
+
+/*
+ * Eine Transaktions-ID einer Karten-/SumUp-Zahlung steht fuer genau eine
+ * Belastung und wird je Organisation nur einmal gebucht (Design §3,
+ * Review von #224 Befund 5). Gilt fuer jede Buchung, die eine solche ID
+ * mitbringt: Sammelzahlung und Bestellung mit Zahlung (`settle`, dort mit
+ * Erkennung von Wiederholungen), Einzel- und Teilzahlung (Kasse und
+ * Verwaltung) und Markenverkauf per Karte/SumUp.
+ */
+
+/**
+ * Namensraum der Advisory-Lock je Organisation und Transaktions-ID (erster
+ * Schluessel von pg_advisory_xact_lock, wie die Nummernvergabe 41_201 ff.):
+ * zwei gleichzeitige Buchungen derselben Belastung laufen nacheinander.
+ */
+export const PAYMENT_TRANSACTION_LOCK_NAMESPACE = 41_204;
+
+/**
+ * Zahlarten, deren Transaktions-ID eine schon erfolgte Belastung belegt,
+ * und ihr Anbieter (wie `CHARGED_PAYMENT_METHODS` der Sammelzahlung).
+ */
+export const CHARGED_PROVIDERS: Readonly<
+  Partial<Record<string, PaymentProvider>>
+> = {
+  [PaymentMethod.CARD]: PaymentProvider.CARD,
+  [PaymentMethod.SUMUP_TERMINAL]: PaymentProvider.SUMUP,
+};
+
+/** Gespeicherte Form einer Transaktions-ID (Leerzeichen zaehlen nicht). */
+export const transactionIdOf = (
+  value: string | null | undefined,
+): string | null => value?.trim() || null;
+
+/**
+ * Transaktions-ID, die eine Belastung belegt: nur bei Karte/SumUp, sonst
+ * (Bar, Testzahlung, ohne ID) null.
+ */
+export function chargedTransactionId(
+  paymentMethod: string,
+  providerTransactionId: string | null | undefined,
+): string | null {
+  return CHARGED_PROVIDERS[paymentMethod]
+    ? transactionIdOf(providerTransactionId)
+    : null;
+}
+
+/** 409: diese Kartenbelastung ist schon gebucht — fuer andere Buchungen. */
+export function transactionAlreadyBookedError(
+  providerTransactionId: string,
+): ConflictException {
+  return new ConflictException({
+    code: ErrorCodes.PAYMENT_TRANSACTION_ALREADY_BOOKED,
+    reason: ErrorReasons.PAYMENT_TRANSACTION_ALREADY_BOOKED,
+    message:
+      'Diese Kartenzahlung ist schon gebucht und wurde nicht noch einmal gebucht. Lade die offenen Bestellungen neu und prüfe, was noch offen ist.',
+    // Ohne die Bestellungen der ersten Buchung: sie gehen die anfragende
+    // Kasse nichts an.
+    params: { providerTransactionId },
+  });
+}
+
+/** Schon mit dieser Transaktions-ID gebuchte Zeilen der Organisation. */
+export interface BookedTransaction {
+  /** Erfasste Zahlungen (Bestellungen der Organisation). */
+  payments: Payment[];
+  /** Markenverkaeufe. */
+  tokenSales: TokenTransaction[];
+}
+
+/**
+ * Sperre je Organisation und Transaktions-ID (bis zum Ende der
+ * Transaktion), dann die schon gebuchten Zeilen mit dieser ID suchen — in
+ * der ganzen Organisation (nie darueber hinaus), nicht nur an den
+ * angefragten Bestellungen. Die Zeilensperren der Bestellungen trennen
+ * zwei Anfragen mit verschiedenen Bestellungen nicht, die Sperre schon.
+ */
+export async function lockAndFindBookedTransaction(
+  manager: EntityManager,
+  organizationId: string,
+  transactionId: string,
+): Promise<BookedTransaction> {
+  await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+    PAYMENT_TRANSACTION_LOCK_NAMESPACE,
+    `${organizationId}:${transactionId}`,
+  ]);
+  const payments = await manager.find(Payment, {
+    where: {
+      providerTransactionId: transactionId,
+      status: PaymentTransactionStatus.CAPTURED,
+      order: { organizationId },
+    },
+  });
+  const tokenSales = await manager.find(TokenTransaction, {
+    where: { organizationId, providerTransactionId: transactionId },
+  });
+  return { payments, tokenSales };
+}
+
+/**
+ * Buchung ohne Erkennung von Wiederholungen (Einzel-, Teilzahlung,
+ * Markenverkauf): Karte/SumUp mit Transaktions-ID nur, wenn die ID in der
+ * Organisation noch nirgends gebucht ist — sonst 409
+ * PAYMENT_TRANSACTION_ALREADY_BOOKED und nichts wird gebucht. Innerhalb
+ * der Transaktion der Buchung aufrufen (die Sperre gilt bis zu ihrem
+ * Ende). Andere Zahlarten und Zahlungen ohne ID: nichts zu pruefen.
+ */
+export async function assertTransactionNotBooked(
+  manager: EntityManager,
+  organizationId: string,
+  paymentMethod: string,
+  providerTransactionId: string | null | undefined,
+): Promise<void> {
+  const transactionId = chargedTransactionId(
+    paymentMethod,
+    providerTransactionId,
+  );
+  if (!transactionId) return;
+  const booked = await lockAndFindBookedTransaction(
+    manager,
+    organizationId,
+    transactionId,
+  );
+  if (booked.payments.length > 0 || booked.tokenSales.length > 0) {
+    throw transactionAlreadyBookedError(transactionId);
+  }
+}

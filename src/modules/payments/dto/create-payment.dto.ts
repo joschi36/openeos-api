@@ -41,7 +41,8 @@ export class CreatePaymentDto {
 
   @ApiPropertyOptional({
     example: 'pi_1234567890',
-    description: 'Transaktions-ID des Zahlungsanbieters',
+    description:
+      'Transaktions-ID des Zahlungsanbieters. Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung: ist sie in der Organisation schon gebucht (Zahlung einer Bestellung oder Markenverkauf), kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht.',
   })
   @IsOptional()
   @IsString()

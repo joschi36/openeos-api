@@ -78,6 +78,11 @@ import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { applyRoundingDelta } from '../orders/order-totals';
 import { BatchPaymentDto, BatchQuoteDto } from './dto/batch-payment.dto';
 import { clientPaymentMetadata } from './payment-metadata';
+import {
+  lockAndFindBookedTransaction,
+  transactionAlreadyBookedError,
+  transactionIdOf,
+} from './payment-transaction';
 import { NO_ATTRIBUTION, type Attribution } from '../waiters/waiter-operator';
 
 /**
@@ -612,32 +617,6 @@ interface BookedElsewhere {
 }
 
 /**
- * Namensraum der Advisory-Lock je Organisation und Transaktions-ID (erster
- * Schluessel von pg_advisory_xact_lock, wie die Nummernvergabe 41_201 ff.):
- * zwei gleichzeitige Buchungen derselben Belastung fuer verschiedene
- * Bestellungen laufen nacheinander.
- */
-export const PAYMENT_TRANSACTION_LOCK_NAMESPACE = 41_204;
-
-const transactionIdOf = (value: string | null | undefined): string | null =>
-  value?.trim() || null;
-
-/** 409: diese Kartenbelastung ist schon gebucht — fuer andere Bestellungen. */
-function transactionAlreadyBookedError(
-  providerTransactionId: string,
-): ConflictException {
-  return new ConflictException({
-    code: ErrorCodes.PAYMENT_TRANSACTION_ALREADY_BOOKED,
-    reason: ErrorReasons.PAYMENT_TRANSACTION_ALREADY_BOOKED,
-    message:
-      'Diese Kartenzahlung ist schon gebucht und wurde nicht noch einmal gebucht. Lade die offenen Bestellungen neu und prüfe, was noch offen ist.',
-    // Ohne die Bestellungen der ersten Buchung: sie gehen die anfragende
-    // Kasse nichts an.
-    params: { providerTransactionId },
-  });
-}
-
-/**
  * Schon gebucht? An einer Kennung erkennen (vor „schon bezahlt“):
  *
  * 1. dieselbe `requestId` an Zahlungen dieser Bestellungen — nur, wenn die
@@ -1069,22 +1048,20 @@ export class PaymentsBatchService {
     // Organisation und ID, weil die Zeilensperren der Bestellungen zwei
     // Anfragen mit verschiedenen Bestellungen nicht trennen. Ohne ID
     // (aeltere Kasse, Bar) bleibt alles wie bisher.
+    // Markenverkaeufe mit derselben ID zaehlen auch (eine Belastung).
     const transactionId = charged
       ? transactionIdOf(dto.providerTransactionId)
       : null;
     let sameTransaction: Payment[] = [];
+    let soldTokensWithId = false;
     if (transactionId) {
-      await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
-        PAYMENT_TRANSACTION_LOCK_NAMESPACE,
-        `${organizationId}:${transactionId}`,
-      ]);
-      sameTransaction = await manager.find(Payment, {
-        where: {
-          providerTransactionId: transactionId,
-          status: PaymentTransactionStatus.CAPTURED,
-          order: { organizationId },
-        },
-      });
+      const booked = await lockAndFindBookedTransaction(
+        manager,
+        organizationId,
+        transactionId,
+      );
+      sameTransaction = booked.payments;
+      soldTokensWithId = booked.tokenSales.length > 0;
     }
     const replayContext = {
       orderIds: dto.orderIds,
@@ -1109,6 +1086,14 @@ export class PaymentsBatchService {
     }
     if (bookedById) {
       return this.replayedBatch(manager, bookedById, replayContext);
+    }
+    // Dieselbe Belastung schon als Markenverkauf gebucht: nie Wiederholung
+    // einer Kassierung, nichts buchen.
+    if (transactionId && soldTokensWithId) {
+      this.logger.warn(
+        `Device ${deviceId}: ${dto.paymentMethod} transaction ${transactionId} is already booked for a token sale — rejected, nothing booked`,
+      );
+      throw transactionAlreadyBookedError(transactionId);
     }
 
     assertBatchOrdersOpen(orders);

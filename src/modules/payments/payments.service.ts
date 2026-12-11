@@ -30,6 +30,10 @@ import {
 } from '../../common/dto/pagination.dto';
 import { CreatePaymentDto, SplitPaymentDto, QueryPaymentsDto } from './dto';
 import { clientPaymentMetadata } from './payment-metadata';
+import {
+  assertTransactionNotBooked,
+  chargedTransactionId,
+} from './payment-transaction';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { cashReceivedMetadata } from '../print-jobs/receipt-tax.util';
 import {
@@ -154,7 +158,27 @@ export class PaymentsService {
       processedByUserId: user.id,
     });
 
-    await this.paymentRepository.save(payment);
+    // Karte/SumUp mit Transaktions-ID: eine Belastung bucht die
+    // Organisation nur einmal (409 PAYMENT_TRANSACTION_ALREADY_BOOKED,
+    // nichts gebucht). Pruefen und Buchen in einer Transaktion.
+    if (
+      chargedTransactionId(
+        createDto.paymentMethod,
+        createDto.providerTransactionId,
+      )
+    ) {
+      await this.paymentRepository.manager.transaction(async (manager) => {
+        await assertTransactionNotBooked(
+          manager,
+          organizationId,
+          createDto.paymentMethod,
+          createDto.providerTransactionId,
+        );
+        await manager.getRepository(Payment).save(payment);
+      });
+    } else {
+      await this.paymentRepository.save(payment);
+    }
 
     // Update order paid amount
     order.paidAmount = Number(order.paidAmount) + createDto.amount;
@@ -260,6 +284,13 @@ export class PaymentsService {
           splitDto.items,
           splitDto.amount,
           currency,
+        );
+        // Karte/SumUp: dieselbe Transaktions-ID nur einmal (409).
+        await assertTransactionNotBooked(
+          manager,
+          organizationId,
+          splitDto.paymentMethod,
+          splitDto.providerTransactionId,
         );
 
         const payments = manager.getRepository(Payment);

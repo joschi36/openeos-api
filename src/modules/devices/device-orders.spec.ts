@@ -21,6 +21,7 @@ import { Organization } from '../../database/entities/organization.entity';
 import { Payment, PaymentMethod } from '../../database/entities/payment.entity';
 import { AdminAuditLog } from '../../database/entities/admin-audit-log.entity';
 import { OrderEvent } from '../../database/entities/order-event.entity';
+import { TokenTransaction } from '../../database/entities/token-transaction.entity';
 import { PaymentsBatchService } from '../payments/payments-batch.service';
 import { Product } from '../../database/entities/product.entity';
 import { CreateDeviceOrderDto } from './dto';
@@ -296,6 +297,7 @@ class FakeDb {
   events: Row[] = [];
   organizations: Row[] = [{ id: ORG, settings: {} }];
   payments: Row[] = [];
+  tokenTransactions: Row[] = [];
   audits: Record<string, unknown>[] = [];
   orderEvents: Record<string, unknown>[] = [];
   private seq = 0;
@@ -307,6 +309,7 @@ class FakeDb {
     if (entity === Event) return this.events;
     if (entity === Organization) return this.organizations;
     if (entity === Payment) return this.payments;
+    if (entity === TokenTransaction) return this.tokenTransactions;
     throw new Error(`unexpected entity ${String(entity)}`);
   }
 

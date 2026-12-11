@@ -71,7 +71,8 @@ export class CreateTokenSaleDto extends TokenTransactionBaseDto {
   amountReceived?: number;
 
   @ApiPropertyOptional({
-    description: 'SumUp-Transaktion (Karte am Lesegerät)',
+    description:
+      'SumUp-Transaktion (Karte am Lesegerät). Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung: ist sie in der Organisation schon gebucht (Zahlung einer Bestellung oder Markenverkauf), kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht.',
   })
   @IsOptional()
   @IsString()

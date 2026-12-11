@@ -151,6 +151,10 @@ import {
   ReprintDto,
 } from '../refunds/dto/refund.dto';
 import { agentTemplateMap } from '../print-jobs/builtin-templates';
+import {
+  assertTransactionNotBooked,
+  chargedTransactionId,
+} from '../payments/payment-transaction';
 import { CurrentOperator, WithOperator } from '../waiters/waiter-session.guard';
 import {
   attributionOf,
@@ -1324,7 +1328,27 @@ export class DeviceApiController {
       processedByUserId: operator?.userId ?? null,
     });
 
-    await this.paymentRepository.save(payment);
+    // Karte/SumUp mit Transaktions-ID: eine Belastung bucht die
+    // Organisation nur einmal (409 PAYMENT_TRANSACTION_ALREADY_BOOKED,
+    // nichts gebucht). Pruefen und Buchen in einer Transaktion.
+    if (
+      chargedTransactionId(
+        createDto.paymentMethod,
+        createDto.providerTransactionId,
+      )
+    ) {
+      await this.paymentRepository.manager.transaction(async (manager) => {
+        await assertTransactionNotBooked(
+          manager,
+          organizationId,
+          createDto.paymentMethod,
+          createDto.providerTransactionId,
+        );
+        await manager.getRepository(Payment).save(payment);
+      });
+    } else {
+      await this.paymentRepository.save(payment);
+    }
 
     // Update order paid amount
     order.paidAmount = Number(order.paidAmount) + createDto.amount;

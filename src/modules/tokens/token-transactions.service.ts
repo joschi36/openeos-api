@@ -44,6 +44,7 @@ import { orderDay, resolveOrderTimeZone } from '../orders/order-numbering';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { TseSigningService } from '../tse/tse-signing.service';
 import type { TseReceiptView } from '../tse/tse-view';
+import { assertTransactionNotBooked } from '../payments/payment-transaction';
 import type {
   CreateTokenBuybackDto,
   CreateTokenSaleDto,
@@ -384,6 +385,17 @@ export class TokenTransactionsService {
     // Nummer, Bestandspruefung (Ruecktausch) und Insert unter einer Sperre
     // je Organisation: zwei Kassen tauschen nie mehr zurueck als im Umlauf.
     await this.manager.transaction(async (manager) => {
+      // Verkauf per Karte/SumUp: dieselbe Transaktions-ID bucht die
+      // Organisation nur einmal, auch nicht als Zahlung einer Bestellung
+      // (409 PAYMENT_TRANSACTION_ALREADY_BOOKED, nichts gebucht).
+      if (sale) {
+        await assertTransactionNotBooked(
+          manager,
+          organizationId,
+          paymentMethod,
+          tx.providerTransactionId,
+        );
+      }
       await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
         TOKEN_NUMBER_LOCK_NAMESPACE,
         organizationId,

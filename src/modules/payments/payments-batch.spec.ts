@@ -23,15 +23,16 @@ import {
   PaymentProvider,
 } from '../../database/entities/payment.entity';
 import { TokenType } from '../../database/entities/token-type.entity';
+import { TokenTransaction } from '../../database/entities/token-transaction.entity';
 import { AdminAuditLog } from '../../database/entities/admin-audit-log.entity';
 import { OrderEvent } from '../../database/entities/order-event.entity';
 import { BatchPaymentDto, BatchQuoteDto } from './dto/batch-payment.dto';
 import {
-  PAYMENT_TRANSACTION_LOCK_NAMESPACE,
   PaymentsBatchService,
   amountReceivedFor,
   distributeDiscount,
 } from './payments-batch.service';
+import { PAYMENT_TRANSACTION_LOCK_NAMESPACE } from './payment-transaction';
 
 const ORG = 'org-1';
 
@@ -57,6 +58,7 @@ class FakeDb {
   payments: Row[] = [];
   events: Row[] = [{ id: 'event-1', status: EventStatus.ACTIVE }];
   tokenTypes: Row[] = [];
+  tokenTransactions: Row[] = [];
   audits: Record<string, unknown>[] = [];
   orderEvents: Record<string, unknown>[] = [];
   organization: Row = { id: ORG, settings: { vatExempt: false } };
@@ -69,6 +71,7 @@ class FakeDb {
     if (entity === Payment) return this.payments;
     if (entity === Event) return this.events;
     if (entity === TokenType) return this.tokenTypes;
+    if (entity === TokenTransaction) return this.tokenTransactions;
     throw new Error('unexpected entity');
   }
 
@@ -1821,6 +1824,26 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       expect(state(db)).toBe(before);
       expect(db.payments).toHaveLength(1);
       expect(byId(db.orders, 'o2').paymentStatus).toBe(PaymentStatus.UNPAID);
+    });
+
+    it('the transaction id of a token sale: 409, nothing booked', async () => {
+      const { db, pay } = swiss();
+      // Markenverkauf per SumUp mit derselben Belastung.
+      db.tokenTransactions.push({
+        id: 'tt-1',
+        organizationId: ORG,
+        kind: 'sale',
+        paymentMethod: 'sumup_terminal',
+        providerTransactionId: 'tx-1',
+      });
+      const before = state(db);
+
+      await expect(pay({ ...tx1, expectedTotal: 4.3 })).rejects.toMatchObject(
+        alreadyBooked,
+      );
+
+      expect(state(db)).toBe(before);
+      expect(db.payments).toHaveLength(0);
     });
 
     it('card (foreign terminal) with a booked transaction id: 409 as well', async () => {
