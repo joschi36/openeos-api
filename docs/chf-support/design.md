@@ -225,11 +225,16 @@ customers is the **org currency**.
   till quotes again. A till without `expectedTotal` books the server amount
   as before. Clients use all of this only when the organization payload
   lists the capability `payment-quote`.
-- **Retries are booked once.** A request carries `requestId` (batch
-  payment) or `clientRequestId` (device order); a card or SumUp payment
-  also carries its `providerTransactionId`. A retry of a booked charge
-  books nothing and answers with the booked state (`replayed: true`,
-  `paymentReplayed: true`). The keys the replay detection reads
+- **Retries are booked once — if they carry an id.** A request carries
+  `requestId` (batch payment) or `clientRequestId` (device order); a card
+  or SumUp payment also carries its `providerTransactionId`. A retry with
+  the same `requestId`/`clientRequestId` or the same transaction id books
+  nothing and answers with the booked state (`replayed: true`,
+  `paymentReplayed: true`). Idempotency requires one of these ids: a
+  request with neither is always a new charge, also when its amount
+  equals an earlier booking (the server never guesses a replay from the
+  amount, since that could swallow a real second charge such as the rest
+  after a shortfall). The keys the replay detection reads
   (`requestId`, `batchId`, `batchOrderIds`, `batchOrderCount`, `offStep`)
   and the review keys (`totalMismatch`, `reviewRequired`) are server-owned:
   client `metadata` with these keys is stripped on every payment path.

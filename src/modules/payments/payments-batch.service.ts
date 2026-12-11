@@ -709,64 +709,6 @@ function findBookedById(
 }
 
 /**
- * Karte ohne Transaktions-ID und ohne `requestId`: die gespeicherte
- * Unterdeckung (`metadata.totalMismatch`: gleiche Zahlart, gleiche
- * Bestellungen, `charged` = `expectedTotal`), solange danach nichts mehr
- * gebucht wurde. Kann eine neue Belastung genau desselben Betrags direkt
- * danach nicht von einer Wiederholung unterscheiden — die Kasse sendet
- * deshalb `requestId`.
- */
-function findReplayByUndercharge(
-  captured: Payment[],
-  orders: Order[],
-  dto: BatchPaymentDto,
-  requestId: string | undefined,
-): BookedCharge | null {
-  if (
-    !CHARGED_PAYMENT_METHODS.has(dto.paymentMethod) ||
-    transactionIdOf(dto.providerTransactionId) ||
-    requestId ||
-    dto.expectedTotal === undefined
-  ) {
-    return null;
-  }
-  const requested = [...dto.orderIds].sort().join(',');
-  for (const order of orders) {
-    const stored = order.metadata?.totalMismatch as
-      | (TotalMismatch & {
-          batchId?: string;
-          paymentMethod?: string;
-          orderIds?: string[];
-        })
-      | undefined;
-    if (
-      !stored?.batchId ||
-      stored.paymentMethod !== dto.paymentMethod ||
-      cents(stored.charged) >= cents(stored.due) ||
-      cents(stored.charged) !== cents(dto.expectedTotal) ||
-      [...(stored.orderIds ?? [])].sort().join(',') !== requested
-    ) {
-      continue;
-    }
-    const batch = captured.filter(
-      (p) => p.metadata?.batchId === stored.batchId,
-    );
-    if (batch.length === 0) continue;
-    // Seither weiter kassiert (z. B. der offene Rest): keine Wiederholung.
-    const bookedAt = Math.max(
-      ...batch.map((p) => new Date(p.createdAt ?? 0).getTime()),
-    );
-    const later = captured.some(
-      (p) =>
-        p.metadata?.batchId !== stored.batchId &&
-        new Date(p.createdAt ?? 0).getTime() > bookedAt,
-    );
-    if (!later) return { rule: 'undercharge', payments: batch };
-  }
-  return null;
-}
-
-/**
  * Lassen sich die Bestellungen noch kassieren? Storniert: 400; schon
  * bezahlt (z. B. an einem anderen Geraet): 409; ohne Zahlung abgeschlossen
  * (bar ausserhalb kassiert): nichts mehr zu kassieren.
@@ -824,7 +766,7 @@ export interface BatchPaymentResult {
 }
 
 /** Woran eine Wiederholung erkannt wurde. */
-export type ReplayRule = 'request_id' | 'transaction_id' | 'undercharge';
+export type ReplayRule = 'request_id' | 'transaction_id';
 
 /** Ignorierte Wiederholung (fuer den Verlauf der Bestellungen). */
 export interface IgnoredRepeat {
@@ -923,8 +865,8 @@ export class PaymentsBatchService {
    * aufrufen, erst dann gehen Ereignisse und Bons hinaus.
    *
    * Wiederholung einer schon gebuchten Kassierung (gleiche `requestId`
-   * ohne Widerspruch, gleiche Transaktions-ID oder — Karte ohne beides —
-   * dieselbe gespeicherte Unterdeckung): nichts wird erneut gebucht, das
+   * ohne Widerspruch oder gleiche Transaktions-ID; ohne Kennung ist jede
+   * Anfrage eine neue Belastung): nichts wird erneut gebucht, das
    * Ergebnis ist der gebuchte Stand (`replayed`), im Verlauf steht
    * `payment_repeat_ignored`.
    *
@@ -1028,13 +970,18 @@ export class PaymentsBatchService {
       }
     }
 
-    // Schon gebucht (Wiederholung nach Unterdeckung, Rueckfall der Kasse,
-    // Zeitueberschreitung): dieselbe Belastung nie ein zweites Mal buchen.
-    // Kennungen (requestId, Transaktions-ID) vor „schon bezahlt“, damit
-    // auch eine Sammelzahlung, deren erste Bestellung voll bezahlt ist,
-    // den gebuchten Stand bekommt statt 409.
+    // Schon gebucht (Rueckfall der Kasse, Zeitueberschreitung): dieselbe
+    // Belastung nie ein zweites Mal buchen. Erkannt nur an einer Kennung —
+    // `requestId` bzw. `clientRequestId` oder dieselbe Transaktions-ID von
+    // Karte/SumUp —, nie am Betrag: ohne Kennung ist jede Anfrage eine neue
+    // Belastung. Kennungen vor „schon bezahlt“, damit auch eine
+    // Sammelzahlung, deren erste Bestellung voll bezahlt ist, den gebuchten
+    // Stand bekommt statt 409.
+    const transactionId = charged
+      ? transactionIdOf(dto.providerTransactionId)
+      : null;
     const captured =
-      options.requestId || charged
+      options.requestId || transactionId
         ? await manager.find(Payment, {
             where: {
               orderId: In(orders.map((o) => o.id)),
@@ -1050,9 +997,6 @@ export class PaymentsBatchService {
     // Anfragen mit verschiedenen Bestellungen nicht trennen. Ohne ID
     // (aeltere Kasse, Bar) bleibt alles wie bisher.
     // Markenverkaeufe mit derselben ID zaehlen auch (eine Belastung).
-    const transactionId = charged
-      ? transactionIdOf(dto.providerTransactionId)
-      : null;
     let sameTransaction: Payment[] = [];
     let soldTokensWithId = false;
     if (transactionId) {
@@ -1098,16 +1042,6 @@ export class PaymentsBatchService {
     }
 
     assertBatchOrdersOpen(orders);
-
-    const byUndercharge = findReplayByUndercharge(
-      captured,
-      orders,
-      dto,
-      options.requestId,
-    );
-    if (byUndercharge) {
-      return this.replayedBatch(manager, byUndercharge, replayContext);
-    }
 
     const items = await manager.find(OrderItem, {
       where: { orderId: In(dto.orderIds) },

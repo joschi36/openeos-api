@@ -1643,23 +1643,36 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       expect(db.payments.map((p) => p.amount)).toEqual([4, 0.3]);
     });
 
-    it('card without transaction id: recognised by the stored undercharge', async () => {
+    it('card without any id: a second charge of the same amount is a new charge (booked, order paid)', async () => {
       const { db, pay } = swiss();
+      db.orders.push(order('o8', { subtotal: 8, total: 8, roundingAmount: 0 }));
+      db.items.push(item('i8', 'o8', { totalPrice: 8, taxRate: 8.1 }));
+      // Veraltetes Angebot: 4,00 belastet statt 8,00 → gebucht, markiert.
       const card = {
-        orderIds: ['o1'],
+        orderIds: ['o8'],
         paymentMethod: PaymentMethod.CARD as const,
         expectedTotal: 4,
       };
 
       await pay(card);
-      const again = await pay(card);
-
-      expect(again.totalPaid).toBe(4);
-      expect(db.payments).toHaveLength(1);
-      expect(byId(db.orders, 'o1')).toMatchObject({
+      expect(byId(db.orders, 'o8')).toMatchObject({
         paidAmount: 4,
         paymentStatus: PaymentStatus.PARTLY_PAID,
       });
+
+      // Die Kasse kassiert den Rest (4,00), wieder ohne Kennung: ohne
+      // `requestId` und Transaktions-ID keine Wiederholung, sondern eine
+      // neue Belastung.
+      const second = await pay(card);
+
+      expect(second.replayed).toBe(false);
+      expect(second.totalPaid).toBe(4);
+      expect(db.payments.map((p) => p.amount)).toEqual([4, 4]);
+      expect(byId(db.orders, 'o8')).toMatchObject({
+        paidAmount: 8,
+        paymentStatus: PaymentStatus.PAID,
+      });
+      // Nur die erste Belastung wich ab.
       expect(db.audits).toHaveLength(1);
     });
 
@@ -2068,16 +2081,16 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
     });
 
-    it('without a transaction id nothing changes: no lock, only the payments of the requested orders are read', async () => {
+    it('without requestId and transaction id: no lock, no payments read', async () => {
       const { db, pay } = swiss();
       const calls = traced(db);
 
-      // Bar (ohne requestId): keine Zahlungen gelesen; Karte ohne
-      // Transaktions-ID: nur die der Bestellung.
+      // Bar und Karte ohne requestId und ohne Transaktions-ID: keine
+      // Zahlungen gelesen (ohne Kennung keine Wiederholung).
       await pay({ orderIds: ['o1'], amountReceived: 5 });
       await pay({ orderIds: ['o2'], paymentMethod: PaymentMethod.CARD });
 
-      expect(calls).toEqual([ofRequestedOrders]);
+      expect(calls).toEqual([]);
       expect(db.payments.map((p) => [p.orderId, p.amount])).toEqual([
         ['o1', 4.3],
         ['o2', 3.65],

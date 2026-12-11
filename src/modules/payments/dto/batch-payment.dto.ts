@@ -179,7 +179,7 @@ export class BatchPaymentDto extends TokenTenderFields {
   @ApiPropertyOptional({
     example: 'b3c1f6c2-6f1e-4d55-9d1f-3a2e7c9b0a11',
     description:
-      'Kennung der Belastung: eine neue Kennung (z. B. UUID) je Kassierung bzw. Kartenbelastung — nur Wiederholungen derselben Belastung senden dieselbe. Nie die `clientRequestId` einer Bestellung oder eine frühere Kennung für eine spätere Zahlung (z. B. den Rest nach einer Unterdeckung) wiederverwenden. Steht an jeder Zahlung; eine Wiederholung mit derselben Kennung, gleicher Zahlart, gleicher (oder fehlender) Transaktions-ID und gleichem `expectedTotal` bucht nichts erneut und liefert den gebuchten Stand mit `replayed: true`. Widerspricht die Anfrage der gebuchten Zahlung, wird sie als neue Zahlung gebucht.',
+      'Kennung der Belastung: eine neue Kennung (z. B. UUID) je Kassierung bzw. Kartenbelastung — nur Wiederholungen derselben Belastung senden dieselbe. Nie die `clientRequestId` einer Bestellung oder eine frühere Kennung für eine spätere Zahlung (z. B. den Rest nach einer Unterdeckung) wiederverwenden. Steht an jeder Zahlung; eine Wiederholung mit derselben Kennung, gleicher Zahlart, gleicher (oder fehlender) Transaktions-ID und gleichem `expectedTotal` bucht nichts erneut und liefert den gebuchten Stand mit `replayed: true`. Widerspricht die Anfrage der gebuchten Zahlung, wird sie als neue Zahlung gebucht. Ohne `requestId` und ohne Transaktions-ID erkennt der Server keine Wiederholung: jede solche Anfrage ist eine neue Belastung.',
   })
   @IsOptional()
   @IsString()

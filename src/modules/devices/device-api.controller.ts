@@ -1207,8 +1207,8 @@ export class DeviceApiController {
           orderIds: [...others.filter((id) => id !== existing.id), existing.id],
         },
         attribution,
-        // Dieselbe Anlage: war ihre Zahlung schon gebucht (Unterdeckung
-        // einer belasteten Karte), wird nichts erneut gebucht.
+        // Dieselbe Anlage (gleiche `clientRequestId`): war ihre Zahlung schon
+        // gebucht, wird nichts erneut gebucht.
         { requestId: createDto.clientRequestId ?? undefined },
       ),
     );
