@@ -72,7 +72,6 @@ import {
 } from '../print-jobs/order-print.service';
 import { orderTaxTotal } from '../print-jobs/receipt-tax.util';
 import { SumUpApiService } from '../sumup/sumup-api.service';
-import { TaxRatesService } from '../tax-rates/tax-rates.service';
 import {
   vatRulesFor,
   type CountryVatRules,
@@ -105,7 +104,6 @@ import {
   rateMapFrom,
   rateRecord,
   refundTaxLines,
-  TIP_FALLBACK_RATE,
   tipByRate,
   round2,
   scaleComposition,
@@ -265,9 +263,6 @@ export class RefundsService {
     private readonly tseSigning?: TseSigningService,
     @Optional()
     private readonly waiterSessions?: WaiterSessionsService,
-    // Normalsatz des Landes fuer Trinkgeld ohne Ware (ohne: 19 %, Tests).
-    @Optional()
-    private readonly taxRates?: TaxRatesService,
   ) {}
 
   // ---------------------------------------------------------------------
@@ -978,9 +973,8 @@ export class RefundsService {
           });
       number += 1;
       // Trinkgeld an den Verein mindert das Entgelt zum Satz der Ware
-      // (spiegelbildlich zum Bon); TrinkgeldAN (Arbeitnehmer) nicht. Ohne
-      // Ware der Normalsatz des Landes; in der Schweiz ist Trinkgeld nie
-      // Entgelt (Laenderregeln).
+      // (spiegelbildlich zum Bon); TrinkgeldAN (Arbeitnehmer) nicht. In
+      // der Schweiz ist Trinkgeld nie Entgelt (Laenderregeln).
       const tipShares =
         part.tip > 0 &&
         vatExempt === false &&
@@ -988,12 +982,7 @@ export class RefundsService {
         (await this.tseSigning?.tipRecipientFor(
           payment.processedByWaiterId,
         )) !== 'employee'
-          ? tipByRate(
-              part.goods,
-              part.tip,
-              composition.goods,
-              await this.tipFallbackRate(part, composition, organization),
-            )
+          ? tipByRate(part.goods, part.tip, composition.goods)
           : null;
       // Einzweckgutschein: die Steuer entstand beim Verkauf der Marke — die
       // Rueckgabe der damit bezahlten Ware mindert sie nicht.
@@ -1254,27 +1243,6 @@ export class RefundsService {
           : { message: (error as Error).message };
       throw new RefundProviderError(payment.id, amount, response);
     }
-  }
-
-  /**
-   * Satz fuer Trinkgeld, wenn weder die Erstattung noch die Bestellung Ware
-   * hat (`tipByRate`): Normalsatz des Landes der Organisation. Nur dann
-   * wird nachgeschlagen.
-   */
-  private async tipFallbackRate(
-    part: Composition,
-    composition: Composition,
-    organization: Organization | null,
-  ): Promise<number> {
-    // Dieselben Bedingungen wie in tipByRate: dort reicht die Ware.
-    const goods = [...part.goods.values()].some((value) => value > 0);
-    const fallback = [...composition.goods.values()].some(
-      (value) => Math.abs(value) > 0,
-    );
-    if (goods || fallback || !this.taxRates || !organization) {
-      return TIP_FALLBACK_RATE;
-    }
-    return this.taxRates.countryStandardRate(organization);
   }
 
   private exceeds(held: number, currency: CurrencyDefinition) {

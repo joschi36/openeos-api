@@ -353,9 +353,6 @@ export function taxableByRate(c: Composition): Map<number, number> {
   return out;
 }
 
-/** Satz fuer Trinkgeld ohne Ware, wenn kein Normalsatz mitgegeben wird. */
-export const TIP_FALLBACK_RATE = 19;
-
 /**
  * Trinkgeld je Steuersatz (Cent) — Trinkgeld an den umsatzsteuerpflichtigen
  * Verein (`TrinkgeldAG`) ist Entgelt (Abschn. 10.1 Abs. 5 UStAE) und teilt
@@ -363,11 +360,10 @@ export const TIP_FALLBACK_RATE = 19;
  * gemischten Bons im Verhaeltnis der **Nettoentgelte** der Waren je Satz
  * (analog Abschn. 10.1 Abs. 8 Satz 4 UStAE), Pfand zaehlt nicht mit.
  * Rundungsrest auf den groessten Anteil. Ohne Ware (z. B. reine
- * Trinkgeld-Erstattung) `fallback`, sonst `fallbackRate` — der Normalsatz
- * des Landes der Organisation (`TaxRatesService.countryStandardRate`; ohne
- * Angabe 19 %, Regel der Verfahrensdokumentation fuer Trinkgeld ohne Bon).
- * Laender, in denen Trinkgeld kein Entgelt ist (`CountryVatRules`), rufen
- * das gar nicht erst auf.
+ * Trinkgeld-Erstattung) `fallback` (Standard: Satz 19 %, Regel der
+ * Verfahrensdokumentation fuer Trinkgeld ohne Bon). Laender, in denen
+ * Trinkgeld kein Entgelt ist (`CountryVatRules`), rufen das gar nicht erst
+ * auf.
  *
  * Vorzeichen bleibt erhalten (Erstattung negativ).
  */
@@ -375,7 +371,6 @@ export function tipByRate(
   goods: Map<number, number>,
   tipCents: number,
   fallback: Map<number, number> | null = null,
-  fallbackRate: number = TIP_FALLBACK_RATE,
 ): Map<number, number> {
   const out = new Map<number, number>();
   const tip = Math.round(tipCents);
@@ -392,7 +387,7 @@ export function tipByRate(
   }
   const total = weights.reduce((sum, [, w]) => sum + w, 0);
   if (total <= 0) {
-    out.set(fallbackRate, sign * abs);
+    out.set(19, sign * abs);
     return out;
   }
   let assigned = 0;

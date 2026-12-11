@@ -13,7 +13,6 @@ import {
 import { GatewayModule } from '../gateway/gateway.module';
 import { PrintJobsModule } from '../print-jobs/print-jobs.module';
 import { SumUpModule } from '../sumup/sumup.module';
-import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 import { OrderHistoryService } from './order-history.service';
 import { RefundsService } from './refunds.service';
 
@@ -32,7 +31,6 @@ import { RefundsService } from './refunds.service';
     forwardRef(() => PrintJobsModule),
     SumUpModule,
     TseModule,
-    TaxRatesModule,
   ],
   providers: [RefundsService, OrderHistoryService],
   exports: [RefundsService, OrderHistoryService],

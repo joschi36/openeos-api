@@ -266,8 +266,9 @@ stays defined for a later reviewed row.
   (today)": service-fee default
   (`receipt-tax.util.ts`; `SERVICE_FEE_TAX_RATE` in `refund-calc.ts` only
   for legacy orders without a stored rate), `pfand-policy.ts`
-  (`fallbackRate`), the tip-without-goods rate (`tipByRate` in
-  `refund-calc.ts`), template default `tax_rate|default("19")`. The
+  (`fallbackRate`), template default `tax_rate|default("19")`. The
+  tip-without-goods rate (`tipByRate` in `refund-calc.ts`) stays 19 % as
+  on the sale side (only reached where tips are taxable, i.e. not in CH). The
   fallback rules are one shared contract
   (`TaxRatesService.countryStandardRate` / `pfandVatRates`): **no country
   → standard rate 19** (legacy from when only Germany existed); **a

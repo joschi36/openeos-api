@@ -12,7 +12,6 @@ import {
   scaleComposition,
   serviceFeeOf,
   subtractComposition,
-  tipByRate,
 } from './refund-calc';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
 
@@ -272,17 +271,6 @@ describe('refund-calc: Pfand mit Steuersatz (ab 2026-11)', () => {
  * Laenderregeln (Design §4a) und Normalsatz des Landes statt fester 19 %.
  */
 describe('refund-calc with the country of the organization', () => {
-  it('tip without goods falls back to the standard rate of the org (DE 19, CH 8.1)', () => {
-    expect(Object.fromEntries(tipByRate(new Map(), 50, null, 19))).toEqual({
-      19: 50,
-    });
-    expect(Object.fromEntries(tipByRate(new Map(), -50, null, 8.1))).toEqual({
-      8.1: -50,
-    });
-    // Ohne Angabe wie bisher 19 %.
-    expect(Object.fromEntries(tipByRate(new Map(), 50))).toEqual({ 19: 50 });
-  });
-
   it('CH: a tips-only refund carries no VAT, even with tip shares', () => {
     const c = { goods: new Map(), pfand: new Map(), tip: 300 };
     expect(
