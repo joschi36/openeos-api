@@ -128,6 +128,8 @@ describe('POST /organizations/:organizationId/orders/:orderId/review/resolve', (
       role?: OrganizationRole;
       ordersPermission?: boolean;
       metadata?: Record<string, unknown>;
+      /** Stand unter der Zeilensperre (sonst wie `metadata`). */
+      lockedMetadata?: Record<string, unknown>;
     } = {},
   ) {
     const order = {
@@ -142,7 +144,15 @@ describe('POST /organizations/:organizationId/orders/:orderId/review/resolve', (
     };
     const updates: unknown[][] = [];
     const saved: { entity: unknown; row: Record<string, unknown> }[] = [];
+    const lockedReads: unknown[] = [];
     const manager = {
+      findOne: (entity: unknown, opts: { lock?: unknown }) => {
+        lockedReads.push([entity, opts.lock]);
+        return Promise.resolve({
+          ...order,
+          metadata: options.lockedMetadata ?? order.metadata,
+        });
+      },
       update: (...args: unknown[]) => {
         updates.push(args);
         return Promise.resolve({ affected: 1 });
@@ -183,7 +193,7 @@ describe('POST /organizations/:organizationId/orders/:orderId/review/resolve', (
       lastName: 'Muster',
       email: 'p@example.org',
     } as never;
-    return { service, updates, saved, gateway, user };
+    return { service, updates, saved, gateway, user, lockedReads };
   }
 
   it('is POST organizations/:organizationId/orders/:orderId/review/resolve', () => {
@@ -200,6 +210,43 @@ describe('POST /organizations/:organizationId/orders/:orderId/review/resolve', (
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(
       RequestMethod.POST,
     );
+  });
+
+  it('re-reads the order under a row lock: a mismatch flagged meanwhile is what gets resolved', async () => {
+    const NEWER = { expected: 8, due: 8.3, charged: 8, batchId: 'b2' };
+    const { service, updates, saved, lockedReads, user } = setup({
+      lockedMetadata: {
+        reviewRequired: true,
+        totalMismatch: NEWER,
+        other: 'kept',
+      },
+    });
+
+    await service.resolveReview(ORG, 'o1', user);
+
+    expect(lockedReads).toEqual([[Order, { mode: 'pessimistic_write' }]]);
+    const patch = (updates[0] as { metadata: Record<string, unknown> }[])[2];
+    expect(patch.metadata).toMatchObject({
+      reviewRequired: false,
+      totalMismatch: NEWER,
+      other: 'kept',
+    });
+    expect(saved[0].row).toMatchObject({
+      data: { totalMismatch: NEWER, note: null },
+    });
+  });
+
+  it('resolved meanwhile by someone else (no flag under the lock): nothing written', async () => {
+    const { service, updates, saved, gateway, user } = setup({
+      lockedMetadata: { reviewRequired: false, totalMismatch: MISMATCH },
+    });
+
+    const result = await service.resolveReview(ORG, 'o1', user);
+
+    expect(result).toEqual({ id: 'o1', resolved: true });
+    expect(updates).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(gateway.notifyOrderUpdated).not.toHaveBeenCalled();
   });
 
   it('clears the flag, keeps the mismatch, records who/when, writes history and audit', async () => {

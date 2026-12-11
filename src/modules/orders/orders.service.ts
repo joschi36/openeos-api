@@ -505,47 +505,59 @@ export class OrdersService {
     }
 
     const note = dto.note?.trim() || null;
-    const totalMismatch = order.metadata.totalMismatch ?? null;
-    const metadata: OrderMetadata = {
-      ...order.metadata,
-      reviewRequired: false,
-      reviewResolvedAt: new Date().toISOString(),
-      reviewResolvedBy: user.id,
-      ...(note ? { reviewNote: note } : {}),
-    };
     const actorName = personName(user) || user.email || null;
-    await this.orderRepository.manager.transaction(async (manager) => {
-      await manager.update(Order, { id: orderId, organizationId }, {
-        metadata,
-      } as QueryDeepPartialEntity<Order>);
-      const events = manager.getRepository(OrderEvent);
-      await events.save(
-        events.create({
-          organizationId,
-          orderId,
-          type: 'review_resolved',
-          deviceId: null,
-          userId: user.id,
-          waiterId: null,
-          actorName,
-          data: { totalMismatch, note },
-        }),
-      );
-      const audit = manager.getRepository(AdminAuditLog);
-      await audit.save(
-        audit.create({
-          adminUserId: user.id,
-          organizationId,
-          action: AdminAction.PAYMENT_REVIEW_RESOLVED,
-          resourceType: 'order',
-          resourceId: orderId,
-          details: { orderNumber: order.orderNumber, totalMismatch },
-          reason: note,
-          ipAddress: (meta.ipAddress || SYSTEM_AUDIT_IP).slice(0, 45),
-          userAgent: meta.userAgent?.slice(0, 500) ?? null,
-        }),
-      );
-    });
+    const resolved = await this.orderRepository.manager.transaction(
+      async (manager) => {
+        // Unter Zeilensperre neu lesen: eine Kassierung, die die Bestellung
+        // gerade (erneut) markiert, sperrt dieselbe Zeile — ihre Markierung
+        // wird nicht mit dem alten Stand ueberschrieben.
+        const locked = await manager.findOne(Order, {
+          where: { id: orderId, organizationId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (locked?.metadata?.reviewRequired !== true) return false;
+        const totalMismatch = locked.metadata.totalMismatch ?? null;
+        const metadata: OrderMetadata = {
+          ...locked.metadata,
+          reviewRequired: false,
+          reviewResolvedAt: new Date().toISOString(),
+          reviewResolvedBy: user.id,
+          ...(note ? { reviewNote: note } : {}),
+        };
+        await manager.update(Order, { id: orderId, organizationId }, {
+          metadata,
+        } as QueryDeepPartialEntity<Order>);
+        const events = manager.getRepository(OrderEvent);
+        await events.save(
+          events.create({
+            organizationId,
+            orderId,
+            type: 'review_resolved',
+            deviceId: null,
+            userId: user.id,
+            waiterId: null,
+            actorName,
+            data: { totalMismatch, note },
+          }),
+        );
+        const audit = manager.getRepository(AdminAuditLog);
+        await audit.save(
+          audit.create({
+            adminUserId: user.id,
+            organizationId,
+            action: AdminAction.PAYMENT_REVIEW_RESOLVED,
+            resourceType: 'order',
+            resourceId: orderId,
+            details: { orderNumber: order.orderNumber, totalMismatch },
+            reason: note,
+            ipAddress: (meta.ipAddress || SYSTEM_AUDIT_IP).slice(0, 45),
+            userAgent: meta.userAgent?.slice(0, 500) ?? null,
+          }),
+        );
+        return true;
+      },
+    );
+    if (!resolved) return this.findOne(organizationId, orderId, user);
 
     this.gatewayService.notifyOrderUpdated(
       organizationId,
