@@ -80,11 +80,6 @@ export function assertTokensAllowed(
 const isSwiss = (country: string | null | undefined): boolean =>
   (country ?? '').toUpperCase() === 'CH';
 
-/** Art, wenn beim Anlegen keine angegeben ist: in DE und CH Mehrzweck. */
-export function defaultTokenKind(): TokenKind {
-  return 'multi_purpose';
-}
-
 // ---------------------------------------------------------------- Typen
 
 export interface TokenTypeLike {

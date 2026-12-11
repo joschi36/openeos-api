@@ -10,7 +10,6 @@ import { buildSettlementTotals } from '../waiters/waiter-settlement-math';
 import {
   allocateTokens,
   assertTokensAllowed,
-  defaultTokenKind,
   effectiveKind,
   isItemEligible,
   isTokensAllowed,
@@ -574,10 +573,6 @@ describe('Wertmarken: waiter settlement', () => {
  * Deutschland — Mehrzweck = Wertgutschein, Einzweck = Leistungsgutschein.
  */
 describe('Wertmarken: Swiss terms (Wertgutschein / Leistungsgutschein)', () => {
-  it('defaults to multi_purpose (Wertgutschein) in CH and DE', () => {
-    expect(defaultTokenKind()).toBe('multi_purpose');
-  });
-
   it('CH: single_purpose with a single rate is allowed; messages use the Swiss terms', () => {
     expect(
       singlePurposeProblem({

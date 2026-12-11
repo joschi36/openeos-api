@@ -266,8 +266,7 @@ stays defined for a later reviewed row.
   (today)": the service-fee rate stored on new shop orders
   (`SERVICE_FEE_TAX_RATE` 19 in `refund-calc.ts` stays for legacy orders
   without a stored rate, all German — receipt, taxTotal, refunds, TSE and
-  reports alike), `pfand-policy.ts`
-  (`fallbackRate`), template default `tax_rate|default("19")`. The
+  reports alike), template default `tax_rate|default("19")`. The
   tip-without-goods rate (`tipByRate` in `refund-calc.ts`) stays 19 % as
   on the sale side (only reached where tips are taxable, i.e. not in CH). The
   fallback rules are one shared contract
