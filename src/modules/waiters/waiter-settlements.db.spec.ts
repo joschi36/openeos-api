@@ -5,6 +5,7 @@ import * as path from 'path';
 import { HttpException, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ErrorReasons } from '../../common/constants/error-codes';
+import { currencyOf } from '../../common/currency';
 import type { CronLockService } from '../../common/redis/cron-lock.service';
 import {
   Category,
@@ -485,7 +486,10 @@ describeWithDb('Kellnerabrechnung against Postgres', () => {
       signatureCounter: 99,
     });
     // Nachdruck = „Kopie“ mit TSE-Angaben.
-    const data = settlementPrintData(result.settlement, { reprint: true });
+    const data = settlementPrintData(result.settlement, {
+      reprint: true,
+      currency: currencyOf('EUR'),
+    });
     expect(data).toMatchObject({
       copy: true,
       tse: { transaction_number: 7 },

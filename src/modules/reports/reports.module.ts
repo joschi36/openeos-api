@@ -17,6 +17,7 @@ import {
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { GatewayModule } from '../gateway/gateway.module';
+import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 
 @Module({
   imports: [
@@ -37,6 +38,8 @@ import { GatewayModule } from '../gateway/gateway.module';
     // forwardRef: GatewayModule haengt seinerseits an Modulen, die
     // ReportsService nutzen.
     forwardRef(() => GatewayModule),
+    // Normalsatz des Landes fuer Servicegebuehren ohne Satz (VAT-Bericht).
+    TaxRatesModule,
   ],
   controllers: [ReportsController],
   providers: [ReportsService],

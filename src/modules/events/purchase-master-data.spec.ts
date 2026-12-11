@@ -18,6 +18,7 @@ import {
   isValidTaxNumber,
   isValidVatId,
   missingPurchaseMasterData,
+  normalizeVatId,
   purchaseMasterDataOf,
 } from './purchase-master-data';
 
@@ -178,9 +179,9 @@ describe('purchase master data rules', () => {
     // 12 Ziffern gibt es nicht (Laenderformat 10/11, ELSTER 13).
     expect(isValidTaxNumber('218150815012')).toBe(false);
     expect(isValidTaxNumber('12a/345/67890')).toBe(false);
-    expect(isValidVatId('DE123456789')).toBe(true);
-    expect(isValidVatId('DE12345678')).toBe(false);
-    expect(isValidVatId('ATU12345678')).toBe(true);
+    expect(isValidVatId('DE123456789', 'DE')).toBe(true);
+    expect(isValidVatId('DE12345678', 'DE')).toBe(false);
+    expect(isValidVatId('ATU12345678', 'DE')).toBe(true);
     const badTax = freshOrg({
       ...complete,
       settings: { ...complete.settings, taxNumber: '123' },
@@ -340,6 +341,40 @@ async function errorOf(promise: Promise<unknown>) {
   throw new Error('expected an error');
 }
 
+describe('VAT number formats by country', () => {
+  it('CH: UID with MWST, TVA or IVA (Art. 26 MWSTG); VAT is not valid', () => {
+    expect(isValidVatId('CHE-123.456.789 MWST', 'CH')).toBe(true);
+    expect(isValidVatId('CHE-123.456.789 TVA', 'CH')).toBe(true);
+    expect(isValidVatId('CHE-123.456.789 IVA', 'CH')).toBe(true);
+    expect(isValidVatId('che-123.456.789 mwst', 'CH')).toBe(true);
+    expect(isValidVatId('CHE-123.456.789 VAT', 'CH')).toBe(false);
+    expect(isValidVatId('CHE123456789', 'CH')).toBe(false);
+    expect(isValidVatId('CHE-123.456.789', 'CH')).toBe(false);
+    expect(isValidVatId('CHE-123.456.78 MWST', 'CH')).toBe(false);
+    expect(isValidVatId('DE123456789', 'CH')).toBe(false);
+  });
+
+  it('DE ids are checked as before, whatever the spelling of the country', () => {
+    expect(isValidVatId('DE123456789', 'DE')).toBe(true);
+    expect(isValidVatId('de 123 456 789', null)).toBe(true);
+    expect(isValidVatId('DE12345678', 'DE')).toBe(false);
+    expect(isValidVatId('ATU12345678', 'AT')).toBe(true);
+    // Fuer deutsche Organisationen bleibt das alte, grobe Format.
+    expect(isValidVatId('CHE123456789', 'DE')).toBe(true);
+  });
+
+  it('CH numbers are stored in the printed form CHE-123.456.789 MWST', () => {
+    expect(normalizeVatId('che 123 456 789 mwst', 'CH')).toBe(
+      'CHE-123.456.789 MWST',
+    );
+    expect(normalizeVatId('CHE-123.456.789TVA', 'CH')).toBe(
+      'CHE-123.456.789 TVA',
+    );
+    expect(normalizeVatId('de 123 456 789', 'DE')).toBe('DE123456789');
+    expect(normalizeVatId('de 123 456 789')).toBe('DE123456789');
+  });
+});
+
 describe('EventBillingService — required data at purchase', () => {
   it('checkout: 400 PURCHASE_MASTER_DATA_REQUIRED with the missing fields, no Stripe call', async () => {
     const f = setup(freshOrg());
@@ -498,6 +533,42 @@ describe('EventBillingService — required data at purchase', () => {
       city: 'A',
     });
     expect(org.billingAddress?.street).toBe('Kassenwart 2');
+  });
+
+  it('save: CH organization — MWST number checked and stored in the Swiss format', async () => {
+    const org = freshOrg({ country: 'CH' });
+    org.settings = {
+      ...org.settings,
+      timezone: 'Europe/Zurich',
+      currency: 'CHF',
+    };
+    const f = setup(org);
+    const form = {
+      legalName: 'FC Muster',
+      street: 'Bahnhofstr. 1',
+      zip: '8001',
+      city: 'Zürich',
+    };
+    const bad = await errorOf(
+      f.billing.savePurchaseMasterData(
+        ORG,
+        { ...form, vatId: 'CHE-123.456.789 VAT' },
+        admin,
+      ),
+    );
+    expect(bad).toMatchObject({
+      code: ErrorCodes.TAX_ID_INVALID,
+      params: { field: 'vatId' },
+    });
+    expect((bad as { message?: string }).message).toContain(
+      'CHE-123.456.789 MWST',
+    );
+    await f.billing.savePurchaseMasterData(
+      ORG,
+      { ...form, vatId: 'che 123.456.789 tva' },
+      admin,
+    );
+    expect(org.settings).toMatchObject({ vatId: 'CHE-123.456.789 TVA' });
   });
 
   it('waiver: 400 without data, 400 with override but no reason, audited override with reason', async () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { orgCurrency } from '../../common/currency';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 
@@ -106,10 +107,14 @@ export class WebhookDispatcherService {
         .getMany();
       const organizations = await manager.getRepository(Organization).find({
         where: orgIds.map((id) => ({ id })),
-        select: { id: true, operatingMode: true },
+        select: { id: true, operatingMode: true, settings: true },
       });
       const ordersOnly = new Map(
         organizations.map((o) => [o.id, isOrdersOnly(o)]),
+      );
+
+      const currencies = new Map(
+        organizations.map((o) => [o.id, orgCurrency(o).code]),
       );
 
       let created = 0;
@@ -127,7 +132,13 @@ export class WebhookDispatcherService {
 
         let built: BuiltEvent | null;
         try {
-          built = await this.build(manager, type, row, noAmounts);
+          built = await this.build(
+            manager,
+            type,
+            row,
+            noAmounts,
+            currencies.get(row.organization_id),
+          );
         } catch (error) {
           this.logger.error(
             `Webhook ${type} ${row.resource_id}: payload failed (${(error as Error).message})`,
@@ -184,12 +195,14 @@ export class WebhookDispatcherService {
     type: WebhookEventType,
     row: Pick<OutboxRow, 'resource_id' | 'data' | 'organization_id'>,
     ordersOnly: boolean,
+    currency?: string,
   ): Promise<BuiltEvent | null> {
     const id = row.resource_id;
     const extra = row.data ?? {};
     const opts = (guest: boolean): PayloadOptions => ({
       ordersOnly,
       includeGuestData: guest,
+      currency,
     });
 
     switch (type) {

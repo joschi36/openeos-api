@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+
+import { Organization } from '../../database/entities';
 
 import { AgentToolsModule } from '../agent-tools';
 import { ApiTokensModule } from '../api-tokens/api-tokens.module';
@@ -9,7 +12,11 @@ import { OAuthProtectedResourceController } from './oauth-protected-resource.con
 
 /** MCP-Server fuer KI-Agenten (ki-plan.md Abschnitt 2.5 und 9). */
 @Module({
-  imports: [AgentToolsModule, ApiTokensModule],
+  imports: [
+    TypeOrmModule.forFeature([Organization]),
+    AgentToolsModule,
+    ApiTokensModule,
+  ],
   controllers: [McpController, OAuthProtectedResourceController],
   providers: [McpServerFactory, McpAuthGuard],
 })

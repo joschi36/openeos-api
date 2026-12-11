@@ -40,7 +40,7 @@ export interface MenuSuggestionProduct {
   name: string;
   description?: string;
   price: number;
-  /** Satz aus der Auswahl der Organisation (tax-rates.ts), Prozent. */
+  /** Prozent, einer der Saetze der Organisation (DE 0/7/19, CH 8.1/2.6/…). */
   taxRate: number;
   pfand?: { suggested: boolean; amount?: number };
   variants?: MenuSuggestionVariant[];

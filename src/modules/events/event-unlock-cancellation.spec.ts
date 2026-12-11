@@ -497,6 +497,26 @@ describe('EventUnlockCancellationService', () => {
     expect(isCommitted()).toBe(false);
   });
 
+  it('records the cancellation in EUR even for a CHF organization', async () => {
+    const { service, saved } = setup({
+      organization: organization({
+        settings: { timezone: BERLIN, currency: 'CHF' },
+      } as Partial<Organization>),
+    });
+    await service.cancelForOrganization(ORG, EVENT_ID, admin, IN_TIME);
+    expect(saved[0].currency).toBe('EUR');
+  });
+
+  it('previews the platform cancellation in EUR even for a CHF organization', async () => {
+    const { service } = setup({
+      organization: organization({
+        settings: { timezone: BERLIN, currency: 'CHF' },
+      } as Partial<Organization>),
+    });
+    const preview = await service.platformPreview(EVENT_ID, IN_TIME);
+    expect(preview.currency).toBe('EUR');
+  });
+
   it('refunds via a credit note when the checkout produced an invoice', async () => {
     const { service, event, log, saved, stripe, email, gateway } = setup();
 

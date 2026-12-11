@@ -408,7 +408,10 @@ export class HospitalityReceiptsService {
         deviceId: actor.deviceId,
         orderId: orderIds[0] ?? null,
         isTest: receipt.isTest,
-        blocks: printableBlocks(this.blocksFor(receipt, copy)),
+        blocks: printableBlocks(
+          this.blocksFor(receipt, copy),
+          (receipt.snapshot as unknown as HospitalitySnapshot).currency,
+        ),
       },
     );
     if (printed)

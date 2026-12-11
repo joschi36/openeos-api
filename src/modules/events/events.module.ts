@@ -22,6 +22,7 @@ import { OrganizationsModule } from '../organizations/organizations.module';
 import { TseModule } from '../tse/tse.module';
 import { TSE_FREE_CANCELLATION_POLICY } from '../tse/tse-free-cancellation';
 import { LegalModule } from '../legal/legal.module';
+import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 import {
   Event,
   Organization,
@@ -70,6 +71,8 @@ import { DemoEventController } from './demo/demo-event.controller';
     TseModule,
     // Buchungsbestaetigung mit AGB/AVV-Fassungen und ELSTER-Angaben.
     LegalModule,
+    // Normalsatz des Landes fuer die Servicegebuehr des Shops.
+    TaxRatesModule,
   ],
   controllers: [
     EventsController,

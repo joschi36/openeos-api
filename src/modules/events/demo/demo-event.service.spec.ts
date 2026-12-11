@@ -7,6 +7,7 @@ import { User } from '../../../database/entities';
 import { GatewayService } from '../../gateway/gateway.service';
 import { OrganizationsService } from '../../organizations/organizations.service';
 import { PinCredentialsService } from '../../waiters/pin-credentials.service';
+import { seededTaxRatesService } from '../../tax-rates/testing/seeded-tax-rates';
 import { EventPhaseService } from '../event-phase.service';
 import { TestOrderCleanupService } from '../test-order-cleanup.service';
 import { DemoEventService } from './demo-event.service';
@@ -104,6 +105,7 @@ function build(
     cleanup,
     config,
     gateway,
+    seededTaxRatesService(),
     cronLock,
     phase,
   );

@@ -160,6 +160,26 @@ describe('Bewirtungsbeleg: content', () => {
     ]);
   });
 
+  it('prints every amount in the currency of the organization (CHF)', () => {
+    const chf = hospitalitySnapshot({
+      issuer: ISSUER,
+      vatExempt: false,
+      cashlessOnly: false,
+      documents: [doc({ total: 14, currency_code: 'CHF' })],
+      payments: [{ reference: null }],
+    });
+    expect(chf.currency).toBe('CHF');
+    const t = text(
+      hospitalityBlocks(
+        { ...record, snapshot: chf },
+        { copy: false, timeZone: 'Europe/Berlin' },
+      ),
+    );
+    expect(t).toMatch(/Summe USt.*CHF 1\.26/);
+    expect(t).toMatch(/Rechnungsbetrag brutto.*CHF 14\.00/);
+    expect(t).not.toContain('€');
+  });
+
   it('prints every mandatory field (§ 14 UStG, § 33 UStDV, BMF 19.11.2025)', () => {
     const t = text(
       hospitalityBlocks(record, { copy: false, timeZone: 'Europe/Berlin' }),

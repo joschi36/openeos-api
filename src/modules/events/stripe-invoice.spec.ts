@@ -430,6 +430,22 @@ describe('StripeInvoiceService.issue', () => {
     );
   });
 
+  it('invoices in EUR even when the organization sells in CHF', async () => {
+    const { service, stripe } = setup({ configDays: 21 });
+    await service.issue({
+      event: invoicedEvent({ stripeInvoiceId: null }),
+      organization: organization({
+        settings: { timezone: BERLIN, currency: 'CHF' },
+      } as Partial<Organization>),
+      price,
+      billingEmail: 'kasse@example.org',
+    });
+    const call = (
+      stripe.createAndSendInvoice.mock.calls as unknown[][]
+    )[0][0] as { currency: string };
+    expect(call.currency).toBe('EUR');
+  });
+
   it('skips the discount line without a discount and reuses the customer', async () => {
     const { service, stripe } = setup({ ownCancellations: 2 });
     await service.issue({

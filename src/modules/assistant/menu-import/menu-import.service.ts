@@ -27,7 +27,10 @@ import {
   ErrorMessages,
   ErrorReasons,
 } from '../../../common/constants/error-codes';
-import { taxRatesFor } from '../../../common/constants/tax-rates';
+import {
+  PRODUCT_HIDDEN_TAX_LABEL,
+  TaxRatesService,
+} from '../../tax-rates/tax-rates.service';
 import { GatewayService } from '../../gateway/gateway.service';
 import { AiInputFilesService } from '../../ai/ai-input-files.service';
 import { AiQuotaService } from '../../ai/ai-quota.service';
@@ -106,6 +109,7 @@ export class MenuImportService implements OnApplicationBootstrap {
     private readonly inputFiles: AiInputFilesService,
     private readonly worker: MenuImportWorkerService,
     private readonly gatewayService: GatewayService,
+    private readonly taxRates: TaxRatesService,
     configService: ConfigService,
   ) {
     const ai = readAiConfig(configService);
@@ -287,10 +291,10 @@ export class MenuImportService implements OnApplicationBootstrap {
     }
     const organization =
       await this.assistantService.assertUsable(organizationId);
-    const allowedRates = taxRatesFor(
-      organization.country ?? undefined,
-      organization.settings?.vatExempt,
-    ).map((option) => option.rate);
+    // Wie bei Produkten: ohne den Sondersatz (Beherbergung).
+    const allowedRates = (await this.taxRates.allowedFor(organization))
+      .filter((option) => option.labelKey !== PRODUCT_HIDDEN_TAX_LABEL)
+      .map((option) => option.rate);
 
     const result = await this.dataSource.transaction(async (manager) => {
       const categoryIds = await this.applyCategories(manager, eventId, dto);

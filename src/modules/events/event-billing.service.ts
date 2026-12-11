@@ -22,6 +22,8 @@ import {
 import { OrganizationRole } from '../../database/entities/user-organization.entity';
 import { User } from '../../database/entities';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { PLATFORM_CURRENCY } from '../../common/currency';
+import { usesSwissVatNumber } from '../../common/vat/vat-number';
 import { OrganizationsService } from '../organizations/organizations.service';
 import {
   countBillableDays,
@@ -466,7 +468,9 @@ export class EventBillingService {
     const taxNumber =
       dto.taxNumber === undefined ? undefined : dto.taxNumber.trim();
     const vatId =
-      dto.vatId === undefined ? undefined : normalizeVatId(dto.vatId);
+      dto.vatId === undefined
+        ? undefined
+        : normalizeVatId(dto.vatId, organization.country);
     if (taxNumber && german && !isValidTaxNumber(taxNumber)) {
       throw new BadRequestException({
         code: ErrorCodes.TAX_ID_INVALID,
@@ -535,11 +539,12 @@ export class EventBillingService {
       dto.eventId !== undefined
         ? await this.getEventInOrg(organizationId, dto.eventId)
         : null;
-    if (vatId && !isValidVatId(vatId)) {
+    if (vatId && !isValidVatId(vatId, organization.country)) {
       throw new BadRequestException({
         code: ErrorCodes.TAX_ID_INVALID,
-        message:
-          'Die USt-IdNr. hat nicht das richtige Format (z. B. DE123456789)',
+        message: usesSwissVatNumber(organization.country)
+          ? 'Die MWST-Nummer hat nicht das richtige Format (z. B. CHE-123.456.789 MWST)'
+          : 'Die USt-IdNr. hat nicht das richtige Format (z. B. DE123456789)',
         params: { field: 'vatId' },
       });
     }
@@ -989,7 +994,7 @@ export class EventBillingService {
           invoiceId: issued.snapshot.stripeInvoiceId,
           invoiceNumber: issued.snapshot.stripeInvoiceNumber,
           amount: finalPrice,
-          currency: organization.settings?.currency || 'EUR',
+          currency: PLATFORM_CURRENCY,
           days,
           dueAt: issued.snapshot.invoiceDueAt?.toISOString() ?? null,
           ...(tse.surcharge > 0 ? { tseSurcharge: tse.surcharge } : {}),
@@ -1004,7 +1009,7 @@ export class EventBillingService {
           eventDate: event.startDate,
           timeZone: organization.settings?.timezone || 'Europe/Berlin',
           amount: finalPrice,
-          currency: organization.settings?.currency || 'EUR',
+          currency: PLATFORM_CURRENCY,
           invoiceNumber: issued.snapshot.stripeInvoiceNumber,
           dueAt: issued.snapshot.invoiceDueAt,
           hostedUrl: issued.snapshot.invoiceHostedUrl,
@@ -1126,7 +1131,7 @@ export class EventBillingService {
     this.assertNotOver(event, organization);
 
     const price = await this.resolvePrice(organization, event);
-    const currency = organization.settings?.currency || 'EUR';
+    const currency = PLATFORM_CURRENCY;
     const tse = this.tseChoice(organization, options.withTse);
     this.assertPurchaseMasterData(
       organization,

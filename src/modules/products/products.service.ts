@@ -18,11 +18,16 @@ import {
   Category,
   PfandType,
 } from '../../database/entities';
+import {
+  type CurrencyDefinition,
+  formatMoney,
+  orgCurrency,
+} from '../../common/currency';
 import { Organization } from '../../database/entities/organization.entity';
 import {
-  defaultPfandVatRateFor,
-  taxRatesFor,
-} from '../../common/constants/tax-rates';
+  PRODUCT_HIDDEN_TAX_LABEL,
+  TaxRatesService,
+} from '../tax-rates/tax-rates.service';
 import { StockMovementType } from '../../database/entities/stock-movement.entity';
 import { OrganizationRole } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
@@ -80,6 +85,7 @@ export class ProductsService {
     private readonly pfandTypeRepository: Repository<PfandType>,
     @Inject(forwardRef(() => GatewayService))
     private readonly gatewayService: GatewayService,
+    private readonly taxRates: TaxRatesService,
   ) {}
 
   async create(
@@ -574,6 +580,8 @@ export class ProductsService {
       }
     }
 
+    const currency = await this.currencyFor(event.organizationId);
+
     // Collect new categories/pfand the import would introduce (preview + plan).
     const newCategoryNames: string[] = [];
     const seenNewCategory = new Set<string>();
@@ -621,7 +629,7 @@ export class ProductsService {
     };
 
     const pfandName = (amount: number) =>
-      `Pfand ${amount.toFixed(2).replace('.', ',')} €`;
+      `Pfand ${formatMoney(amount, currency)}`;
 
     if (!dryRun && (summary.create > 0 || summary.update > 0)) {
       // 1. Create missing categories (sortOrder appended).
@@ -643,16 +651,15 @@ export class ProductsService {
       let nextPfandSort =
         existingPfand.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1;
       // Neue Pfandarten tragen den Regelsatz des Landes (nicht den
-      // Spalten-Standard 19 %, der nur in Deutschland stimmt).
+      // Spalten-Standard 19 %, der nur in Deutschland stimmt; in der
+      // Schweiz ist Pfand kein Entgelt und hat keinen Satz).
       const pfandVatRate =
         newPfandAmounts.length > 0
-          ? defaultPfandVatRateFor(
-              (
-                await this.organizationRepository.findOne({
-                  where: { id: event.organizationId },
-                  select: ['id', 'country'],
-                })
-              )?.country,
+          ? await this.taxRates.defaultPfandVatRate(
+              (await this.organizationRepository.findOne({
+                where: { id: event.organizationId },
+                select: ['id', 'country', 'settings'],
+              })) ?? {},
             )
           : 0;
       for (const amount of newPfandAmounts) {
@@ -858,6 +865,19 @@ export class ProductsService {
   }
 
   /**
+   * Waehrung der Organisation (z. B. fuer die Pfand-Bezeichnung beim
+   * CSV-Import).
+   */
+  async currencyFor(organizationId: string): Promise<CurrencyDefinition> {
+    return orgCurrency(
+      await this.organizationRepository.findOne({
+        where: { id: organizationId },
+        select: { id: true, settings: true },
+      }),
+    );
+  }
+
+  /**
    * Welche Steuersaetze (Prozent) darf diese Organisation fuehren?
    *
    * Die Auswahl im Formular richtet sich schon danach, aber sie ist nur
@@ -865,15 +885,17 @@ export class ProductsService {
    * sonst ueber die API 19 % an ein Produkt schreiben und haette einen
    * Satz im Bestand, den er nie erheben darf. Die Agenten-Werkzeuge
    * fragen das fuer ihre Vorschau ebenfalls hier ab.
+   *
+   * Der Sondersatz (`special`, CH 3,8 % Beherbergung) gilt nicht fuer
+   * Speisen und Getraenke und ist fuer Produkte ausgeblendet (Design §4).
    */
   async allowedTaxRates(organizationId: string): Promise<number[]> {
     const organization = await this.organizationRepository.findOne({
       where: { id: organizationId },
     });
-    return taxRatesFor(
-      organization?.country ?? undefined,
-      organization?.settings?.vatExempt,
-    ).map((option) => option.rate);
+    return (await this.taxRates.allowedFor(organization ?? {}))
+      .filter((option) => option.labelKey !== PRODUCT_HIDDEN_TAX_LABEL)
+      .map((option) => option.rate);
   }
 
   private async assertTaxRateAllowed(

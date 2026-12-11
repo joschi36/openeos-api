@@ -10,16 +10,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PfandType } from '../../database/entities/pfand-type.entity';
 import { Organization } from '../../database/entities/organization.entity';
-import {
-  defaultPfandVatRateFor,
-  pfandVatRatesFor,
-} from '../../common/constants/tax-rates';
 import { User } from '../../database/entities/user.entity';
 import {
   UserOrganization,
   OrganizationRole,
 } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
+import { TaxRatesService } from '../tax-rates/tax-rates.service';
 import { CreatePfandTypeDto, UpdatePfandTypeDto } from './dto';
 
 @Injectable()
@@ -31,6 +29,7 @@ export class PfandTypesService {
     private readonly pfandTypeRepository: Repository<PfandType>,
     @InjectRepository(UserOrganization)
     private readonly userOrganizationRepository: Repository<UserOrganization>,
+    private readonly taxRates: TaxRatesService,
   ) {}
 
   async create(
@@ -39,16 +38,15 @@ export class PfandTypesService {
     user: User,
   ): Promise<PfandType> {
     await this.checkPermission(organizationId, user.id);
+    const organization = await this.loadOrganization(organizationId);
+    const vatRate =
+      (await this.resolveVatRate(organization, createDto.vatRate)) ?? 0;
 
-    const country = await this.organizationCountry(organizationId);
-    if (createDto.vatRate !== undefined) {
-      this.assertVatRateAllowed(country, createDto.vatRate);
-    }
     const pfandType = this.pfandTypeRepository.create({
       organizationId,
       name: createDto.name,
       amount: createDto.amount,
-      vatRate: createDto.vatRate ?? defaultPfandVatRateFor(country),
+      vatRate,
       isActive: createDto.isActive ?? true,
       sortOrder: createDto.sortOrder ?? 0,
     });
@@ -138,23 +136,18 @@ export class PfandTypesService {
     await this.checkPermission(organizationId, user.id);
 
     const pfandType = await this.findOne(organizationId, pfandTypeId, user);
+    const organization = await this.loadOrganization(organizationId);
+    const vatRate = await this.resolveVatRate(
+      organization,
+      updateDto.vatRate,
+      Number(pfandType.vatRate),
+    );
 
     if (updateDto.name !== undefined) pfandType.name = updateDto.name;
     if (updateDto.amount !== undefined) pfandType.amount = updateDto.amount;
     // Gilt nur fuer neue Buchungen: Positionen und Auszahlungen halten
     // ihren Satz als Snapshot fest.
-    // Der bisherige Satz bleibt immer zulaessig (Formulare schicken ihn
-    // unveraendert mit), neue Saetze nur aus dem Land der Organisation.
-    if (
-      updateDto.vatRate !== undefined &&
-      Number(updateDto.vatRate) !== Number(pfandType.vatRate)
-    ) {
-      this.assertVatRateAllowed(
-        await this.organizationCountry(organizationId),
-        updateDto.vatRate,
-      );
-    }
-    if (updateDto.vatRate !== undefined) pfandType.vatRate = updateDto.vatRate;
+    if (vatRate !== undefined) pfandType.vatRate = vatRate;
     if (updateDto.isActive !== undefined)
       pfandType.isActive = updateDto.isActive;
     if (updateDto.sortOrder !== undefined)
@@ -179,6 +172,72 @@ export class PfandTypesService {
     this.logger.log(`Pfand type deleted: ${pfandType.name} (${pfandTypeId})`);
   }
 
+  private async loadOrganization(
+    organizationId: string,
+  ): Promise<Organization | null> {
+    return this.pfandTypeRepository.manager.findOne(Organization, {
+      where: { id: organizationId },
+      select: { id: true, country: true, settings: true },
+    });
+  }
+
+  /**
+   * Satz einer Pfandart nach den Regeln des Landes der Organisation
+   * (Design §4a):
+   * - Schweiz: Pfand ist kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) — die
+   *   Pfandart hat keinen Satz. Jeder angegebene Wert ist ein Fehler;
+   *   gespeichert wird 0 (die Spalte ist Pflicht), auch beim Aendern.
+   * - Sonst: die Saetze des Landes (heute), unabhaengig von `vatExempt` —
+   *   der Satz wird auch bei Kleinunternehmern festgehalten (siehe
+   *   `pfandVatRate`), ob MwSt ausgewiesen wird, entscheidet erst die
+   *   Auswertung. Ohne bzw. mit unbekanntem Land nur 0 (siehe
+   *   `TaxRatesService.pfandVatRates`). Ohne Angabe beim Anlegen der
+   *   Normalsatz des Landes (sonst 0), beim Aendern bleibt der Satz; der
+   *   gespeicherte Satz (`current`) bleibt beim Aendern immer zulaessig.
+   * Liefert den zu speichernden Satz oder `undefined` (unveraendert).
+   * `current` fehlt beim Anlegen.
+   */
+  private async resolveVatRate(
+    organization: Organization | null,
+    requested: number | null | undefined,
+    current?: number,
+  ): Promise<number | undefined> {
+    const given = requested !== undefined && requested !== null;
+    if (!vatRulesFor(organization?.country).pfandTaxable) {
+      if (given) {
+        throw new BadRequestException({
+          code: ErrorCodes.VALIDATION_ERROR,
+          reason: ErrorReasons.TAX_RATE_NOT_ALLOWED,
+          message:
+            'In der Schweiz ist Pfand kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) und hat keinen Steuersatz. Lass den Satz leer.',
+          params: { rate: requested },
+        });
+      }
+      return 0;
+    }
+    const org = organization ?? {};
+    if (!given) {
+      return current === undefined
+        ? this.taxRates.defaultPfandVatRate(org)
+        : undefined;
+    }
+    // Der bisherige Satz bleibt immer zulaessig (Formulare schicken ihn
+    // unveraendert mit), neue Saetze nur aus dem Land der Organisation.
+    if (current !== undefined && Number(requested) === current) {
+      return current;
+    }
+    const allowed = await this.taxRates.pfandVatRates(org);
+    if (!allowed.includes(Number(requested))) {
+      throw new BadRequestException({
+        code: ErrorCodes.VALIDATION_ERROR,
+        reason: ErrorReasons.TAX_RATE_NOT_ALLOWED,
+        message: `Steuersatz ${requested} % ist für diese Organisation nicht zulässig`,
+        params: { rate: requested },
+      });
+    }
+    return Number(requested);
+  }
+
   private async checkMembership(
     organizationId: string,
     userId: string,
@@ -196,29 +255,6 @@ export class PfandTypesService {
     }
 
     return membership;
-  }
-
-  private async organizationCountry(
-    organizationId: string,
-  ): Promise<string | null> {
-    const organization = await this.pfandTypeRepository.manager.findOne(
-      Organization,
-      { where: { id: organizationId }, select: ['id', 'country'] },
-    );
-    return organization?.country ?? null;
-  }
-
-  /** Pfandsatz muss ein Satz des Landes der Organisation sein (tax-rates.ts). */
-  private assertVatRateAllowed(country: string | null, vatRate: number): void {
-    const allowed = pfandVatRatesFor(country);
-    if (!allowed.includes(Number(vatRate))) {
-      throw new BadRequestException({
-        code: ErrorCodes.VALIDATION_ERROR,
-        reason: ErrorReasons.TAX_RATE_NOT_ALLOWED,
-        message: `Steuersatz ${vatRate} % ist für diese Organisation nicht zulässig`,
-        params: { rate: vatRate },
-      });
-    }
   }
 
   private async checkPermission(

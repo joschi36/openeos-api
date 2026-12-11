@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -18,11 +19,13 @@ import {
   ErrorReasons,
 } from '../../../common/constants/error-codes';
 import { normalizeCountry } from '../../../common/constants/countries';
+import { allowedCurrencies, defaultCurrency } from '../../../common/currency';
 import { GatewayService } from '../../gateway/gateway.service';
 import { OrganizationsService } from '../organizations.service';
 import {
   recordCountryChange,
   writeCountry,
+  writeCurrency,
   type ClientInfo,
 } from './country.writes';
 
@@ -66,9 +69,15 @@ export class CountryService {
   private async lockCountry(
     manager: EntityManager,
     organizationId: string,
-  ): Promise<string | null> {
-    const [row] = await manager.query<{ country: string | null }[]>(
-      `SELECT country FROM organizations
+  ): Promise<{
+    country: string | null;
+    currency: string;
+    currencyOverride: boolean;
+  }> {
+    const [row] = await manager.query<
+      { country: string | null; settings: Record<string, unknown> | null }[]
+    >(
+      `SELECT country, settings FROM organizations
         WHERE id = $1 AND deleted_at IS NULL
         FOR UPDATE`,
       [organizationId],
@@ -80,7 +89,25 @@ export class CountryService {
         message: 'Organisation nicht gefunden',
       });
     }
-    return row.country;
+    const currency = row.settings?.currency;
+    return {
+      country: row.country,
+      currency: typeof currency === 'string' ? currency : 'EUR',
+      currencyOverride: row.settings?.currencyOverride === true,
+    };
+  }
+
+  private currencyNotAllowed(
+    country: string,
+    currency: string,
+  ): BadRequestException {
+    return new BadRequestException({
+      code: ErrorCodes.VALIDATION_ERROR,
+      reason: ErrorReasons.CURRENCY_NOT_ALLOWED,
+      message:
+        'Die Währung der Organisation passt nicht zum Land. Bitte die passende Währung mitschicken.',
+      params: { currency, country, allowed: allowedCurrencies(country) },
+    });
   }
 
   /** Verlauf des Landes, neueste zuerst. Ohne Pruefung des Zugriffs. */
@@ -123,7 +150,10 @@ export class CountryService {
       OrganizationRole.ADMIN,
     );
     await this.dataSource.transaction(async (manager) => {
-      const current = await this.lockCountry(manager, organization.id);
+      const { country: current, ...currencyState } = await this.lockCountry(
+        manager,
+        organization.id,
+      );
       if (current) {
         throw new ForbiddenException({
           code: ErrorCodes.FORBIDDEN,
@@ -133,7 +163,30 @@ export class CountryService {
           params: { country: current },
         });
       }
+      // Die Waehrung folgt dem Land. Nach Geldbewegung ist sie gesperrt;
+      // dann bleibt auch das Land ungesetzt.
+      const target = defaultCurrency(code);
+      const changeCurrency =
+        !currencyState.currencyOverride && currencyState.currency !== target;
+      if (
+        changeCurrency &&
+        (await this.organizationsService.hasMoneyMovement(
+          organization.id,
+          manager,
+        ))
+      ) {
+        throw new ConflictException({
+          code: ErrorCodes.CONFLICT,
+          reason: ErrorReasons.CURRENCY_LOCKED,
+          message:
+            'Die Währung lässt sich nicht mehr ändern, weil schon Geld bewegt wurde.',
+          params: { currency: currencyState.currency, country: code },
+        });
+      }
       await writeCountry(manager, organization.id, code);
+      if (changeCurrency) {
+        await writeCurrency(manager, organization.id, target);
+      }
       await recordCountryChange(manager, {
         organizationId: organization.id,
         fromValue: null,
@@ -156,12 +209,19 @@ export class CountryService {
     reason: string,
     admin: User,
     client: ClientInfo = {},
+    currency?: string,
   ): Promise<{ country: string }> {
     const code = normalizeCountry(country);
     if (!code) throw invalidCountry();
     const trimmed = reason.trim();
+    if (currency !== undefined && !allowedCurrencies(code).includes(currency)) {
+      throw this.currencyNotAllowed(code, currency);
+    }
     await this.dataSource.transaction(async (manager) => {
-      const current = await this.lockCountry(manager, organizationId);
+      const { country: current, ...currencyState } = await this.lockCountry(
+        manager,
+        organizationId,
+      );
       if (current === code) {
         throw new BadRequestException({
           code: ErrorCodes.VALIDATION_ERROR,
@@ -170,7 +230,20 @@ export class CountryService {
           params: { country: code },
         });
       }
+      // Das Land darf nur wechseln, wenn die Waehrung dazu passt: entweder
+      // die jetzige passt schon (oder ein Super-Admin hat sie bewusst
+      // abweichend gesetzt), oder der Aufruf bringt die passende mit.
+      if (
+        currency === undefined &&
+        !currencyState.currencyOverride &&
+        !allowedCurrencies(code).includes(currencyState.currency)
+      ) {
+        throw this.currencyNotAllowed(code, currencyState.currency);
+      }
       await writeCountry(manager, organizationId, code);
+      if (currency !== undefined && currency !== currencyState.currency) {
+        await writeCurrency(manager, organizationId, currency);
+      }
       await recordCountryChange(manager, {
         organizationId,
         fromValue: current,
@@ -187,8 +260,14 @@ export class CountryService {
         resourceType: 'organization',
         resourceId: organizationId,
         details: {
-          before: { country: current ?? undefined },
-          after: { country: code },
+          before: {
+            country: current ?? undefined,
+            currency: currencyState.currency,
+          },
+          after: {
+            country: code,
+            currency: currency ?? currencyState.currency,
+          },
         },
         reason: trimmed,
         ipAddress: (client.ipAddress || '0.0.0.0').slice(0, 45),

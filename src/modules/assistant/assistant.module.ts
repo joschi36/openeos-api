@@ -13,6 +13,7 @@ import {
 import { AiModule } from '../ai/ai.module';
 import { GatewayModule } from '../gateway/gateway.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
+import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
 import { IconSuggestionService } from './icon-suggestion.service';
@@ -40,6 +41,7 @@ import { MenuImportWorkerService } from './menu-import/menu-import-worker.servic
     AiModule,
     GatewayModule,
     OrganizationsModule,
+    TaxRatesModule,
   ],
   controllers: [AssistantController, MenuImportController],
   providers: [

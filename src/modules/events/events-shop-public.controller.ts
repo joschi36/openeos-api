@@ -1,3 +1,4 @@
+import { orgCurrency } from '../../common/currency';
 import {
   OPERATING_MODE_SELECT,
   getOperatingMode,
@@ -119,6 +120,13 @@ export class EventsShopPublicController {
           realSalesUntil: phase.realSalesUntil,
         },
         currency,
+        currencyDefinition: orgCurrency(organization),
+        // Land des Vereins (ISO 3166-1 alpha-2, gross; null ohne Angabe).
+        // Der Shop liest es derzeit nicht (Design §6a); bleibt als
+        // allgemeine Angabe fuer landesabhaengige Anzeigen.
+        organizationCountry: organization?.country
+          ? organization.country.toUpperCase()
+          : null,
         shop: {
           hoursMode,
           windows,

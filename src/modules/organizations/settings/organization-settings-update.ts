@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { CURRENCIES, allowedCurrencies } from '../../../common/currency';
+import {
+  swissVatNumber,
+  usesSwissVatNumber,
+} from '../../../common/vat/vat-number';
 import {
   ErrorCodes,
   ErrorReasons,
@@ -44,9 +49,10 @@ const section: Check = (value) => {
 };
 
 const currency: Check = (value) =>
-  typeof value === 'string' && /^[A-Z]{3}$/.test(value)
+  typeof value === 'string' &&
+  Object.prototype.hasOwnProperty.call(CURRENCIES, value)
     ? null
-    : 'ISO 4217 code';
+    : `currency code (${Object.keys(CURRENCIES).join(', ')})`;
 
 const timezone: Check = (value) => {
   if (typeof value !== 'string' || value.length > 64) return 'time zone';
@@ -150,6 +156,12 @@ function sameValue(a: unknown, b: unknown): boolean {
 export function filterOrganizationSettingsUpdate(
   incoming: Record<string, unknown> | null | undefined,
   stored: Record<string, unknown> | null | undefined,
+  /**
+   * Land der Organisation: dann muss die Waehrung dazu passen. Ausser ein
+   * Super-Admin hat sie ausdruecklich gesetzt (`settings.currencyOverride`).
+   * Ohne Angabe entfaellt die Laenderpruefung.
+   */
+  organization?: { country: string | null; currencyOverride?: boolean },
 ): Record<string, unknown> | undefined {
   if (!incoming) return undefined;
   const current = stored ?? {};
@@ -184,14 +196,110 @@ export function filterOrganizationSettingsUpdate(
       });
     }
   }
+  const requestedCurrency = incoming.currency;
+  if (
+    organization &&
+    !organization.currencyOverride &&
+    typeof requestedCurrency === 'string' &&
+    !sameValue(requestedCurrency, current.currency) &&
+    !allowedCurrencies(organization.country).includes(requestedCurrency)
+  ) {
+    throw new BadRequestException({
+      code: ErrorCodes.VALIDATION_ERROR,
+      reason: ErrorReasons.CURRENCY_NOT_ALLOWED,
+      message:
+        'Diese Währung ist für das Land der Organisation nicht zulässig.',
+      params: {
+        currency: requestedCurrency,
+        country: organization.country,
+        allowed: allowedCurrencies(organization.country),
+      },
+      details: [{ field: 'settings.currency', code: 'notAllowed' }],
+    });
+  }
+  const swissVatId = swissVatIdUpdate(
+    incoming.vatId,
+    current.vatId,
+    organization,
+  );
   // Nur Schluessel aus der festen Liste uebernehmen. Unveraenderte
   // aenderbare Abschnitte bleiben drin: die Normalisierung danach (z. B.
   // rechtliche Angaben) nimmt denselben Weg wie bisher.
   return Object.fromEntries(
     Object.keys(UPDATABLE_ORGANIZATION_SETTINGS)
       .filter((key) => incoming[key] !== undefined)
-      .map((key) => [key, incoming[key]]),
+      .map((key) => [
+        key,
+        key === 'vatId' && swissVatId !== undefined
+          ? swissVatId
+          : key === 'sumup'
+            ? withStoredMerchantCurrency(incoming.sumup, current.sumup)
+            : incoming[key],
+      ]),
   );
+}
+
+/**
+ * `sumup.merchantCurrency` schreibt nur der Verbindungstest
+ * (SumUpService.testConnection). Ein mitgeschickter Wert zaehlt nicht;
+ * dasselbe Konto (API-Schluessel und Haendlercode unveraendert) behaelt den
+ * gespeicherten, ein anderes Konto verliert ihn bis zum naechsten Test.
+ */
+function withStoredMerchantCurrency(value: unknown, stored: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const { merchantCurrency: _ignored, ...rest } = value as Record<
+    string,
+    unknown
+  >;
+  void _ignored;
+  const previous =
+    stored && typeof stored === 'object'
+      ? (stored as Record<string, unknown>)
+      : undefined;
+  const sameAccount =
+    previous !== undefined &&
+    previous.apiKey === rest.apiKey &&
+    previous.merchantCode === rest.merchantCode;
+  return sameAccount && typeof previous.merchantCurrency === 'string'
+    ? { ...rest, merchantCurrency: previous.merchantCurrency }
+    : rest;
+}
+
+/**
+ * MWST-Nummer einer Schweizer Organisation (Design §4b): eine geaenderte,
+ * nicht leere `vatId` muss das Format `CHE-123.456.789 MWST` haben (auch
+ * `TVA`/`IVA`, nicht `VAT`) und wird in dieser Form gespeichert — so steht
+ * sie im Bonkopf. Gibt die gespeicherte Form zurueck, sonst `undefined`
+ * (nichts zu aendern). Andere Laender wie bisher ohne Formatpruefung.
+ */
+function swissVatIdUpdate(
+  value: unknown,
+  stored: unknown,
+  organization: { country: string | null } | undefined,
+): string | undefined {
+  if (!organization || !usesSwissVatNumber(organization.country)) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  if (sameValue(value, stored)) return undefined;
+  const formatted = swissVatNumber(value);
+  if (formatted) return formatted;
+  throw new BadRequestException({
+    code: ErrorCodes.VALIDATION_ERROR,
+    reason: ErrorReasons.ORGANIZATION_SETTINGS_INVALID,
+    message:
+      'Die MWST-Nummer hat nicht das richtige Format (z. B. CHE-123.456.789 MWST).',
+    params: { key: 'vatId' },
+    details: [
+      {
+        field: 'settings.vatId',
+        code: 'invalid',
+        expected: 'CHE-123.456.789 MWST (TVA, IVA)',
+      },
+    ],
+  });
 }
 
 /** Drucker- und Vorlagen-IDs, auf die der Bestellablauf verweist. */

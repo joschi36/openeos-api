@@ -1,4 +1,8 @@
-import { buildChecklist, type ChecklistFacts } from './event-checklist';
+import {
+  buildChecklist,
+  sumUpCurrencyFacts,
+  type ChecklistFacts,
+} from './event-checklist';
 
 const APP = 'https://app.example.org';
 
@@ -193,5 +197,57 @@ describe('buildChecklist', () => {
       expect(full({ integrationEnabled: true }).status).toBe('ok'));
     it('Oesterreich: kein TSE-Punkt', () =>
       expect(full({}, 'AT')).toBeUndefined());
+  });
+
+  describe('SumUp-Konto in anderer Waehrung', () => {
+    const sumup = (s: NonNullable<ChecklistFacts['sumup']>) =>
+      byId(buildChecklist(facts({ sumup: s }))).sumup_currency;
+
+    it('CHF-Verein mit EUR-Konto: offener (blockierender) Punkt', () => {
+      const item = sumup({
+        enabled: true,
+        merchantCurrency: 'EUR',
+        currency: 'CHF',
+      });
+      expect(item.status).toBe('todo');
+      expect(item.detail).toContain('EUR');
+      expect(item.detail).toContain('CHF');
+      expect(new URL(item.url).origin).toBe(APP);
+    });
+
+    it('gleiche Waehrung: kein Punkt (EUR wie bisher)', () => {
+      expect(
+        sumup({ enabled: true, merchantCurrency: 'EUR', currency: 'EUR' }),
+      ).toBeUndefined();
+      expect(
+        sumup({ enabled: true, merchantCurrency: 'CHF', currency: 'CHF' }),
+      ).toBeUndefined();
+    });
+
+    it('Waehrung des Kontos unbekannt oder SumUp aus: kein Punkt', () => {
+      expect(
+        sumup({ enabled: true, merchantCurrency: null, currency: 'CHF' }),
+      ).toBeUndefined();
+      expect(
+        sumup({ enabled: false, merchantCurrency: 'EUR', currency: 'CHF' }),
+      ).toBeUndefined();
+      expect(byId(buildChecklist(facts())).sumup_currency).toBeUndefined();
+    });
+
+    it('Fakten aus den Einstellungen (gespeicherte Kontowaehrung)', () => {
+      expect(
+        sumUpCurrencyFacts({
+          currency: 'CHF',
+          integrations: { sumup: { enabled: true } },
+          sumup: { apiKey: 'k', merchantCode: 'm', merchantCurrency: 'EUR' },
+        }),
+      ).toEqual({ enabled: true, merchantCurrency: 'EUR', currency: 'CHF' });
+      expect(sumUpCurrencyFacts({ currency: 'EUR' })).toEqual({
+        enabled: false,
+        merchantCurrency: null,
+        currency: 'EUR',
+      });
+      expect(sumUpCurrencyFacts(null).currency).toBe('EUR');
+    });
   });
 });

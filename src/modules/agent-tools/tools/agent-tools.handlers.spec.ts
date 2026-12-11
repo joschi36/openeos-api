@@ -3,7 +3,9 @@
    zupflastern, ohne etwas abzusichern. */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument */
 import { NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 
+import { CURRENCIES } from '../../../common/currency';
 import type { User } from '../../../database/entities';
 import { TokenScope } from '../../api-tokens/api-scopes';
 import { ORGANIZATION_TOKEN_SCOPES } from '../../api-tokens/api-scopes';
@@ -303,6 +305,7 @@ const products = {
     Promise.resolve({ ...product, isAvailable }),
   ),
   allowedTaxRates: jest.fn(() => Promise.resolve([19, 7, 0])),
+  currencyFor: jest.fn(() => Promise.resolve(CURRENCIES.EUR)),
   upsertMany: jest.fn(
     (
       _e: string,
@@ -540,6 +543,26 @@ const r = (name: string, input?: unknown) =>
 beforeEach(() => jest.clearAllMocks());
 
 describe('tool catalogue', () => {
+  it('describes money in the organization currency, never as EUR', () => {
+    const text = (tool: AgentTool) =>
+      JSON.stringify(
+        z.toJSONSchema(tool.inputSchema, {
+          io: 'input',
+          unrepresentable: 'any',
+        }),
+      ) + tool.description;
+    for (const tool of tools.values()) {
+      expect([tool.name, text(tool)]).not.toEqual([
+        tool.name,
+        expect.stringMatching(/\bEUR\b|€/),
+      ]);
+    }
+    // Pfand-Satz: Saetze des Landes, auch fuer Kleinunternehmer.
+    const pfand = tools.get('create_pfand_type')!;
+    expect(text(pfand)).not.toContain('GET /organizations');
+    expect(text(pfand)).toMatch(/19\/7\/0/);
+  });
+
   it('has every tool from the plan, mutating ones with confirm', () => {
     expect([...tools.keys()].sort()).toEqual(
       [
@@ -1412,6 +1435,18 @@ describe('reports and orders', () => {
       'categories',
       'payments',
     ]);
+  });
+  it('get_sales_report summary: Swiss Pfand ledger (none in EUR)', async () => {
+    const eur = await r('get_sales_report', { sections: ['summary'] });
+    expect(eur.summary).not.toHaveProperty('pfand');
+    reports.getSalesReport.mockResolvedValueOnce({
+      ...(await reports.getSalesReport()),
+      pfand: { collected: 20, refunded: 10, net: 10 },
+    } as never);
+    const chf = await r('get_sales_report', { sections: ['summary'] });
+    expect(chf.summary).toMatchObject({
+      pfand: { collected: 20, refunded: 10, net: 10 },
+    });
   });
   it('get_sales_report in orders_only returns counts only, no amounts', async () => {
     reports.getOperatingMode.mockResolvedValueOnce('orders_only');

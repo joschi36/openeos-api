@@ -53,7 +53,10 @@ export interface DemoContent {
   products: DemoProduct[];
   pfandName: string;
   pfandAmount: number;
+  /** Name der Wertmarke in Euro (unveraendert wie bisher). */
   tokenName: string;
+  /** Name der Wertmarke mit dem formatierten Wert in einer anderen Waehrung. */
+  tokenNameWithValue: (value: string) => string;
   tokenValue: number;
   areaName: string;
   /** Kennbuchstabe der Tische (D1 … D10). */
@@ -365,6 +368,7 @@ const DE: DemoContent = {
   pfandName: 'Becherpfand (Demo)',
   pfandAmount: 2,
   tokenName: 'Wertmarke 1 € (Demo)',
+  tokenNameWithValue: (value) => `Wertmarke ${value} (Demo)`,
   tokenValue: 1,
   areaName: 'Festzelt (Demo)',
   tableLabelPrefixes: ['D', 'Demo ', 'DT'],
@@ -671,6 +675,7 @@ const EN: DemoContent = {
   pfandName: 'Cup deposit (demo)',
   pfandAmount: 2,
   tokenName: 'Token €1 (demo)',
+  tokenNameWithValue: (value) => `Token ${value} (demo)`,
   tokenValue: 1,
   areaName: 'Festival tent (demo)',
   tableLabelPrefixes: ['D', 'Demo ', 'DT'],

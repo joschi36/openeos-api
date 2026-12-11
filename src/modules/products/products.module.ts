@@ -12,6 +12,7 @@ import {
   Organization,
 } from '../../database/entities';
 import { GatewayModule } from '../gateway/gateway.module';
+import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { GatewayModule } from '../gateway/gateway.module';
       Organization,
     ]),
     forwardRef(() => GatewayModule),
+    TaxRatesModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],

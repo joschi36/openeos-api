@@ -22,6 +22,7 @@ import {
   QueryInvoicesAdminDto,
   QueryAuditLogsDto,
   SetDiscountDto,
+  SetOrganizationCurrencyAdminDto,
   AccessOrganizationDto,
   UpdateOrganizationAdminDto,
   UpdateUserAdminDto,
@@ -167,8 +168,38 @@ export class AdminController {
       dto.reason,
       user,
       { ipAddress: ip, userAgent: userAgent ?? null },
+      dto.currency,
     );
     return { data: await this.operatingModeService.stateOf(id) };
+  }
+
+  /**
+   * Waehrung einer Organisation setzen, auch abweichend vom Land. Der Verein
+   * selbst darf nur Waehrungen seines Landes waehlen und nicht mehr aendern,
+   * sobald Geld bewegt wurde.
+   */
+  @SaasOnly()
+  @Patch('organizations/:id/currency')
+  @ApiOperation({
+    summary: 'Set the currency of an organization (override, logged)',
+    description:
+      'Nur Support (Super-Admin). Setzt eine beliebige unterstützte Währung, auch abweichend vom Land und auch nach Geldbewegung; steht mit Grund im Admin-Protokoll (organization_currency_override). Danach entfällt für den Verein die Prüfung gegen das Land.',
+  })
+  async setOrganizationCurrency(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetOrganizationCurrencyAdminDto,
+    @CurrentUser() user: User,
+    @Req() req: unknown,
+  ) {
+    const { ip, userAgent } = this.getClientInfo(req as Request);
+    const org = await this.adminService.setOrganizationCurrency(
+      id,
+      dto,
+      user.id,
+      ip,
+      userAgent,
+    );
+    return { data: org };
   }
 
   @SaasOnly()

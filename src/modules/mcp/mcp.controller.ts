@@ -59,7 +59,7 @@ export class McpController {
 
   private async handle(req: AppRequest, res: Response): Promise<void> {
     const ctx = this.factory.contextFrom(req);
-    const server = this.factory.create(ctx);
+    const server = await this.factory.create(ctx);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

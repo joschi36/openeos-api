@@ -25,11 +25,18 @@ import { OrganizationRole } from '../../database/entities/user-organization.enti
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import { SumUpApiService, type SumUpOnlineCheckout } from './sumup-api.service';
 import type { SumUpCredentials } from './interfaces/sumup.interfaces';
+import { orgCurrency } from '../../common/currency';
 import { assertIntegrationEnabled } from '../integrations/integration-catalog';
 import {
   OPERATING_MODE_SELECT,
   assertPaymentsAllowed,
 } from '../../common/utils/operating-mode.util';
+
+/** Neben den Zugangsdaten: die Waehrung der Organisation. */
+interface OrganizationCurrencyInfo {
+  /** Waehrungscode der Organisation (Register; EUR, wenn nicht gesetzt). */
+  currency: string;
+}
 
 @Injectable()
 export class SumUpService {
@@ -50,7 +57,7 @@ export class SumUpService {
 
   private async getCredentials(
     organizationId: string,
-  ): Promise<SumUpCredentials> {
+  ): Promise<SumUpCredentials & OrganizationCurrencyInfo> {
     const organization = await this.organizationRepository.findOne({
       where: { id: organizationId },
     });
@@ -91,9 +98,21 @@ export class SumUpService {
       organization.settings?.sumup?.appId ||
       this.configService.get<string>('SUMUP_APP_ID');
 
-    return { apiKey, merchantCode, affiliateKey, appId };
+    return {
+      apiKey,
+      merchantCode,
+      affiliateKey,
+      appId,
+      currency: orgCurrency(organization).code,
+    };
   }
 
+  /**
+   * Verbindungstest beim Einrichten: Zugangsdaten pruefen (Kartenleser
+   * abfragen) und die Waehrung des SumUp-Kontos mit der der Organisation
+   * abgleichen — ein EUR-Konto kann in einem CHF-Verein nicht kassieren
+   * (400 SUMUP_CURRENCY_MISMATCH).
+   */
   async testConnection(
     organizationId: string,
     user: User,
@@ -105,8 +124,49 @@ export class SumUpService {
       credentials.apiKey,
       credentials.merchantCode,
     );
+    await this.checkMerchantCurrency(organizationId, credentials);
 
     return { success: true };
+  }
+
+  /**
+   * Waehrung des SumUp-Kontos holen, als `settings.sumup.merchantCurrency`
+   * ablegen (die Checkliste vergleicht damit, ohne SumUp zu fragen) und mit
+   * der Organisationswaehrung vergleichen. Liefert SumUp keine Waehrung,
+   * wird nur gewarnt — das Verbinden scheitert nie an einem fehlenden Feld.
+   */
+  private async checkMerchantCurrency(
+    organizationId: string,
+    credentials: SumUpCredentials & OrganizationCurrencyInfo,
+  ): Promise<void> {
+    const merchantCurrency = await this.sumUpApiService.getMerchantCurrency(
+      credentials.apiKey,
+      credentials.merchantCode,
+    );
+    if (!merchantCurrency) {
+      this.logger.warn(
+        `SumUp merchant currency unknown for organization ${organizationId}; currency check skipped`,
+      );
+      return;
+    }
+    // Gezielt per jsonb_set, damit nichts anderes (etwa Zugangsdaten)
+    // zurueckgeschrieben wird (vgl. OrganizationsService
+    // .setIntegrationEnabled). Nur wenn die Organisation einen eigenen
+    // Abschnitt `sumup` hat — Zugangsdaten allein aus der
+    // Server-Konfiguration legen keinen an.
+    await this.organizationRepository.query(
+      `UPDATE organizations
+          SET settings = jsonb_set(settings, '{sumup,merchantCurrency}', to_jsonb($2::text), true)
+        WHERE id = $1 AND jsonb_typeof(settings->'sumup') = 'object'`,
+      [organizationId, merchantCurrency],
+    );
+    if (merchantCurrency !== credentials.currency) {
+      throw new BadRequestException({
+        code: ErrorCodes.SUMUP_CURRENCY_MISMATCH,
+        message: `Das SumUp-Konto rechnet in ${merchantCurrency}, die Organisation in ${credentials.currency}. Bitte ein SumUp-Konto in ${credentials.currency} verbinden.`,
+        params: { merchantCurrency, currency: credentials.currency },
+      });
+    }
   }
 
   async listReaders(
@@ -196,11 +256,14 @@ export class SumUpService {
     );
   }
 
+  /**
+   * Kartenzahlung am Lesegeraet. Die Waehrung ist die der Organisation —
+   * nie die des Aufrufers.
+   */
   async initiateCheckout(
     organizationId: string,
     readerId: string,
     amount: number,
-    currency: string,
     user: User,
   ): Promise<SumUp.Readers.CreateReaderCheckoutResponse> {
     await this.checkMembership(organizationId, user.id);
@@ -230,6 +293,7 @@ export class SumUpService {
     );
     assertSumUpAllowedInMode(currentEventStatus(effective));
     const credentials = await this.getCredentials(organizationId);
+    const { currency } = credentials;
 
     this.logger.log(
       `Initiating SumUp checkout on reader ${readerId} for ${amount} ${currency}`,

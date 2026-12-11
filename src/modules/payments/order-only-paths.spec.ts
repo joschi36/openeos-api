@@ -394,7 +394,7 @@ describe('„Nur Bons“ — Verwaltung', () => {
       { find: jest.fn(() => Promise.resolve([])) } as never,
     );
     await expectOrderOnly(
-      service.initiateCheckout(ORG_ID, 'reader-1', 10, 'EUR', user),
+      service.initiateCheckout(ORG_ID, 'reader-1', 10, user),
     );
     expect(sumUpApiService.initiateCheckout).not.toHaveBeenCalled();
   });

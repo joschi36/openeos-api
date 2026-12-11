@@ -8,12 +8,15 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Device } from '../../database/entities/device.entity';
 import { Organization } from '../../database/entities/organization.entity';
+import { orgCurrency } from '../../common/currency';
 import {
   OrderItem,
   OrderItemStatus,
 } from '../../database/entities/order-item.entity';
 import { Order, PaymentStatus } from '../../database/entities/order.entity';
-import { serviceFeeOf } from '../refunds/refund-calc';
+import { needsServiceFeeDefault, serviceFeeOf } from '../refunds/refund-calc';
+import { TaxRatesService } from '../tax-rates/tax-rates.service';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { Event, EventStatus } from '../../database/entities/event.entity';
 import { PrintJobsService } from './print-jobs.service';
 import { PrintRoutingService } from './print-routing.service';
@@ -112,6 +115,9 @@ export class OrderPrintService {
     private readonly printRoutingService: PrintRoutingService,
     @Optional()
     private readonly eventPhaseService?: EventPhaseService,
+    // Normalsatz des Landes fuer die Servicegebuehr ohne gespeicherten Satz.
+    @Optional()
+    private readonly taxRates?: TaxRatesService,
   ) {}
 
   /**
@@ -703,7 +709,13 @@ export class OrderPrintService {
     // Trinkgeld nur auf dem Beleg der Zahlung, die es gebracht hat (bei
     // Teilzahlungen nicht auf jedem Teilbeleg).
     const tip = await this.tipOfPayment(data.paymentId, data.order);
-    const serviceFee = serviceFeeOf(data.order);
+    // Ohne gespeicherten Satz (Bestand) der Normalsatz des Landes.
+    const serviceFee = serviceFeeOf(
+      data.order,
+      needsServiceFeeDefault(data.order) && this.taxRates && org
+        ? await this.taxRates.countryStandardRate(org)
+        : undefined,
+    );
     // Wertmarken dieser Zahlung: „bezahlt mit Wertmarken: n x 2,00 EUR“;
     // Einzweck-Marken ohne erneute MwSt (die stand auf dem Verkaufsbeleg).
     const tokens = await this.tokensOfPayment(data.paymentId);
@@ -712,6 +724,7 @@ export class OrderPrintService {
         receiptItems,
         data.order?.discountAmount,
         org?.settings?.vatExempt,
+        vatRulesFor(org?.country),
         {
           amount: tip,
           toClub: !(await this.tipToEmployee(data.paymentId)),
@@ -727,6 +740,9 @@ export class OrderPrintService {
     return {
       ...this.buildOrderPayload(data.order, staff),
       organization: orgPayload,
+      // Code der Waehrung fuer den digitalen Beleg. Nicht `currency`: das
+      // traegt im Druckauftrag die Definition fuer den Agenten.
+      currency_code: orgCurrency(org).code,
       items: receiptItems
         .filter((it) => it.status !== OrderItemStatus.CANCELLED)
         .map((it) => ({
@@ -742,7 +758,7 @@ export class OrderPrintService {
       // Organisationen ganz, damit der Bon keine MwSt-Zeile druckt.
       ...tax,
       ...vatExemptNotice(org?.settings?.vatExempt, org?.country),
-      ...receiptTokenBlock(tokens, org?.settings?.vatExempt),
+      ...receiptTokenBlock(tokens, org?.settings?.vatExempt, orgCurrency(org)),
       // Trinkgeld steckt in GESAMT; eigene Zeile auf dem Bon — nur auf dem
       // Beleg der Zahlung, die es getragen hat.
       tip_amount: tip,

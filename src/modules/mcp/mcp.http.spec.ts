@@ -16,6 +16,7 @@ import {
   AdminAuditLog,
   ApiToken,
   Event,
+  Organization,
   User,
   UserOrganization,
 } from '../../database/entities';
@@ -77,6 +78,12 @@ describe('MCP over HTTP', () => {
     slug: 'tsv',
     logoUrl: null,
     settings: { currency: 'EUR' },
+  };
+  /* Waehrung und Land fuer Anweisungen und Doku (Factory, je Anfrage). */
+  const orgRow = {
+    id: ORG,
+    country: 'DE' as string | null,
+    settings: { currency: 'EUR' } as Record<string, unknown>,
   };
   const organizations = {
     findOne: jest.fn(() => Promise.resolve(org)),
@@ -154,6 +161,10 @@ describe('MCP over HTTP', () => {
         {
           provide: getRepositoryToken(Event),
           useValue: { findOne: () => Promise.resolve(null) },
+        },
+        {
+          provide: getRepositoryToken(Organization),
+          useValue: { findOne: () => Promise.resolve({ ...orgRow }) },
         },
         {
           provide: getRepositoryToken(AdminAuditLog),
@@ -480,5 +491,60 @@ describe('MCP over HTTP', () => {
       status: 403,
     });
     await client.close();
+  });
+
+  it('instructions and docs follow the organization currency (EUR unchanged, CHF)', async () => {
+    issue(SECRET, [TokenScope.READ]);
+    const eur = await connect(SECRET);
+    expect(eur.getInstructions()).toBe(
+      [
+        'OpenEOS is a point-of-sale system for clubs, festivals and events in Germany.',
+        'All tools act for exactly one organization — the one the API token belongs to; ids in inputs must belong to it.',
+        'Tools you cannot see are not allowed for this token. Writing tools take `confirm`: call them with confirm=false first to get a preview, show it to the user, then call again with confirm=true.',
+        'Agents only administer: no cashier functions, no refunds, no members, no deletion, no event activation or billing — those stay in the web app.',
+        'Money is EUR as decimal numbers, dates ISO-8601. Keep answers short; talk to users in German (du-form).',
+        'Resources openeos://docs/<slug> hold documentation excerpts (produkte, veranstaltungen, tische, drucker, schichten).',
+      ].join(' '),
+    );
+    const eurDoc = await eur.readResource({ uri: 'openeos://docs/produkte' });
+    expect((eurDoc.contents[0] as { text: string }).text).toContain(
+      'brutto in Euro',
+    );
+    const eurPrompt = await eur.getPrompt({
+      name: 'daily_summary',
+      arguments: {},
+    });
+    expect((eurPrompt.messages[0].content as { text: string }).text).toContain(
+      'Amounts in EUR with two decimals, German number format.',
+    );
+    await eur.close();
+
+    orgRow.country = 'CH';
+    orgRow.settings = { currency: 'CHF', vatExempt: false };
+    try {
+      const chf = await connect(SECRET);
+      const text = chf.getInstructions() ?? '';
+      expect(text).toContain('Money is CHF');
+      expect(text).not.toContain('EUR');
+      const doc = await chf.readResource({ uri: 'openeos://docs/produkte' });
+      const body = (doc.contents[0] as { text: string }).text;
+      expect(body).not.toMatch(/Euro|€/);
+      expect(body).toContain('CHF');
+      // Schweiz: Pfand ohne Steuersatz.
+      expect(body).toContain('Pfand kein Entgelt');
+      expect(body).not.toContain('Standard 19 %');
+      expect(text).toContain('Pfand types have no VAT rate');
+      const prompt = await chf.getPrompt({
+        name: 'daily_summary',
+        arguments: {},
+      });
+      const promptText = (prompt.messages[0].content as { text: string }).text;
+      expect(promptText).toContain('Amounts in CHF');
+      expect(promptText).not.toContain('EUR');
+      await chf.close();
+    } finally {
+      orgRow.country = 'DE';
+      orgRow.settings = { currency: 'EUR' };
+    }
   });
 });

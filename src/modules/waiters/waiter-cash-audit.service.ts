@@ -10,6 +10,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { formatMoney, orgCurrency } from '../../common/currency';
 import { assertReferencesInOrganization } from '../../common/utils/organization-references';
 import {
   assertCashAllowed,
@@ -309,7 +310,7 @@ export class WaiterCashAuditService {
           reason: ErrorReasons.TIP_PAYOUT_AMOUNT_INVALID,
           message:
             open > 0
-              ? `Auszahlen kannst du höchstens ${(open / 100).toFixed(2).replace('.', ',')} € (offenes Kartentrinkgeld).`
+              ? `Auszahlen kannst du höchstens ${formatMoney(open / 100, orgCurrency(organization))} (offenes Kartentrinkgeld).`
               : 'Es ist kein Kartentrinkgeld offen.',
           params: { open: euros(open) },
         });
@@ -359,7 +360,7 @@ export class WaiterCashAuditService {
       );
     }
     this.logger.log(
-      `Tip payout ${saved.id} (${(saved.amountCents / 100).toFixed(2)} €) to waiter ${waiterId}`,
+      `Tip payout ${saved.id} (${(saved.amountCents / 100).toFixed(2)} ${orgCurrency(organization).code}) to waiter ${waiterId}`,
     );
 
     let printed = false;

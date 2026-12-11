@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, IsNull } from 'typeorm';
+import { Repository, DataSource, IsNull, EntityManager } from 'typeorm';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 import {
@@ -45,6 +45,7 @@ import {
   stripModeSettings,
 } from '../../common/utils/operating-mode.util';
 import { recordInitialCountry } from './country/country.writes';
+import { allowedCurrencies, defaultCurrency } from '../../common/currency';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { ConfigService } from '@nestjs/config';
 import { TseConfig, tseNotAvailableMessage } from '../tse/tse.config';
@@ -91,10 +92,76 @@ export class OrganizationsService {
     private readonly limits: OrganizationLimitsService,
   ) {}
 
+  /**
+   * Gab es schon Geldbewegung (nicht-test Zahlung, Wertmarken-Buchung,
+   * Pfand-Rueckgabe oder Kassenbucheintrag)? Danach ist die Waehrung der
+   * Organisation gesperrt.
+   */
+  async hasMoneyMovement(
+    organizationId: string,
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await (manager ?? this.dataSource).query<{ moved: boolean }[]>(
+      `SELECT (
+         EXISTS (
+           SELECT 1 FROM payments p
+             JOIN orders o ON o.id = p.order_id
+            WHERE o.organization_id = $1
+              AND p.payment_method NOT IN ('test_cash', 'test_card')
+         )
+         OR EXISTS (
+           SELECT 1 FROM token_transactions
+            WHERE organization_id = $1 AND is_test = false
+         )
+         OR EXISTS (
+           SELECT 1 FROM pfand_returns
+            WHERE organization_id = $1 AND is_test = false
+         )
+         OR EXISTS (
+           SELECT 1 FROM cashbook_entries WHERE organization_id = $1
+         )
+       ) AS moved`,
+      [organizationId],
+    );
+    return rows[0]?.moved === true;
+  }
+
+  private currencyNotAllowed(
+    country: string | null,
+    currency: string,
+  ): BadRequestException {
+    return new BadRequestException({
+      code: ErrorCodes.VALIDATION_ERROR,
+      reason: ErrorReasons.CURRENCY_NOT_ALLOWED,
+      message:
+        'Diese Währung ist für das Land der Organisation nicht zulässig.',
+      params: { currency, country, allowed: allowedCurrencies(country) },
+      details: [{ field: 'settings.currency', code: 'notAllowed' }],
+    });
+  }
+
   async create(
     createDto: CreateOrganizationDto,
     user: User,
   ): Promise<Organization> {
+    // Die Waehrung folgt dem Land: ohne Angabe die Vorgabe des Landes.
+    const requestedCurrency = createDto.settings?.currency;
+    if (
+      requestedCurrency !== undefined &&
+      requestedCurrency !== null &&
+      (typeof requestedCurrency !== 'string' ||
+        !allowedCurrencies(createDto.country).includes(requestedCurrency))
+    ) {
+      throw this.currencyNotAllowed(
+        createDto.country,
+        JSON.stringify(requestedCurrency),
+      );
+    }
+    const currency =
+      typeof requestedCurrency === 'string'
+        ? requestedCurrency
+        : defaultCurrency(createDto.country);
+
     await this.assertAdditionalOrganizationAllowed();
 
     const slug = await this.generateSlug(createDto.name);
@@ -113,7 +180,12 @@ export class OrganizationsService {
         name: createDto.name,
         slug,
         supportPin,
-        settings: stripModeSettings(createDto.settings) || {},
+        settings: {
+          ...(stripModeSettings(createDto.settings) || {}),
+          currency,
+          // Nur ein Super-Admin setzt die Ausnahme; nie aus der Eingabe.
+          currencyOverride: undefined,
+        } as Organization['settings'],
         country: createDto.country,
         ...initialOperatingMode(
           createDto.country,
@@ -394,6 +466,25 @@ export class OrganizationsService {
     }
   }
 
+  /** Nach Geldbewegung laesst sich die Waehrung nicht mehr aendern. */
+  private async assertCurrencyChangeAllowed(
+    organization: Organization,
+    incoming: Record<string, unknown> | undefined,
+  ): Promise<void> {
+    const requested = incoming?.currency;
+    if (typeof requested !== 'string') return;
+    if (requested === (organization.settings?.currency ?? 'EUR')) return;
+    if (await this.hasMoneyMovement(organization.id)) {
+      throw new ConflictException({
+        code: ErrorCodes.CONFLICT,
+        reason: ErrorReasons.CURRENCY_LOCKED,
+        message:
+          'Die Währung lässt sich nicht mehr ändern, weil schon Geld bewegt wurde.',
+        params: { currency: organization.settings?.currency ?? 'EUR' },
+      });
+    }
+  }
+
   async update(
     id: string,
     updateDto: UpdateOrganizationDto,
@@ -429,7 +520,12 @@ export class OrganizationsService {
     const incomingSettings = filterOrganizationSettingsUpdate(
       requestedSettings,
       organization.settings as unknown as Record<string, unknown>,
+      {
+        country: organization.country,
+        currencyOverride: organization.settings?.currencyOverride === true,
+      },
     );
+    await this.assertCurrencyChangeAllowed(organization, incomingSettings);
     await this.assertVatStatusChangeAllowed(organization, incomingSettings);
     await this.assertOrderFlowReferences(organization.id, incomingSettings);
     /* Nur Felder uebernehmen, die wirklich mitgeschickt wurden. Das DTO

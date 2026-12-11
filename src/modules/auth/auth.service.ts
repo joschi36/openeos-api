@@ -29,6 +29,7 @@ import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import { EmailService } from '../email/email.service';
 import { recordInitialCountry } from '../organizations/country/country.writes';
 import { initialOperatingMode } from '../../common/utils/operating-mode.util';
+import { defaultCurrency } from '../../common/currency';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { TwoFactorService } from './two-factor.service';
 import {
@@ -265,7 +266,9 @@ export class AuthService {
           name: organizationName,
           slug,
           supportPin,
-          settings: {},
+          settings: {
+            currency: defaultCurrency(country),
+          } as Organization['settings'],
           // Neue Organisation: Betriebsart nach Land (DE: bargeldlos).
           country,
           ...initialOperatingMode(country, this.deployment.isSelfHosted),

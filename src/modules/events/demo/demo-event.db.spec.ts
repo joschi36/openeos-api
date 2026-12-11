@@ -3,10 +3,11 @@ import { randomUUID } from 'crypto';
 import * as path from 'path';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import { Event, User } from '../../../database/entities';
+import { Event, TaxRate, User } from '../../../database/entities';
 import { GatewayService } from '../../gateway/gateway.service';
 import { OrganizationsService } from '../../organizations/organizations.service';
 import { PinCredentialsService } from '../../waiters/pin-credentials.service';
+import { TaxRatesService } from '../../tax-rates/tax-rates.service';
 import { TestOrderCleanupService } from '../test-order-cleanup.service';
 import { DemoEventService } from './demo-event.service';
 
@@ -66,6 +67,7 @@ describeWithDb('DemoEventService against Postgres', () => {
       new TestOrderCleanupService(gateway),
       config,
       gateway,
+      new TaxRatesService(ds.getRepository(TaxRate)),
     );
   }, 180_000);
 

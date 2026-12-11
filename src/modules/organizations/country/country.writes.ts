@@ -46,6 +46,26 @@ export async function writeCountry(
   );
 }
 
+/** Schreibt `settings.currency` gezielt per jsonb. */
+export async function writeCurrency(
+  manager: EntityManager,
+  organizationId: string,
+  currency: string,
+): Promise<void> {
+  await manager.query(
+    `UPDATE organizations
+        SET settings = jsonb_set(
+              COALESCE(settings, '{}'::jsonb),
+              '{currency}',
+              to_jsonb($2::text),
+              true
+            ),
+            updated_at = now()
+      WHERE id = $1`,
+    [organizationId, currency],
+  );
+}
+
 /** Verlaufseintrag (nur anhaengen). */
 export async function recordCountryChange(
   manager: EntityManager,

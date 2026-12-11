@@ -25,11 +25,14 @@ jest.mock('uuid', () => ({
 
 const ORG_ID = '7d0c7a52-4f43-4a3e-9f8e-0f2b8f3f1a11';
 
-function organization(enabled: boolean | undefined): Organization {
+function organization(
+  enabled: boolean | undefined,
+  currency = 'EUR',
+): Organization {
   return {
     id: ORG_ID,
     settings: {
-      currency: 'EUR',
+      currency,
       sumup: { apiKey: 'sup_sk_test_1234', merchantCode: 'MC123' },
       ...(enabled === undefined
         ? {}
@@ -48,6 +51,9 @@ function sumupApiMock() {
     pairReader: jest.fn(() => Promise.resolve({ id: 'r1' })),
     createOnlineCheckout: jest.fn(() =>
       Promise.resolve({ id: 'c1', checkoutUrl: 'https://pay' }),
+    ),
+    getMerchantCurrency: jest.fn(
+      (): Promise<string | null> => Promise.resolve('EUR'),
     ),
   };
 }
@@ -70,9 +76,12 @@ describe('SumUp admin endpoints (SumUpService)', () => {
   function setup(
     enabled: boolean | undefined,
     events: { id: string; status: EventStatus }[] = [],
+    currency = 'EUR',
   ) {
+    const query = jest.fn(() => Promise.resolve([]));
     const organizationRepository = {
-      findOne: jest.fn(() => Promise.resolve(organization(enabled))),
+      findOne: jest.fn(() => Promise.resolve(organization(enabled, currency))),
+      query,
     } as unknown as Repository<Organization>;
     const userOrganizationRepository = {
       findOne: jest.fn(() =>
@@ -93,7 +102,7 @@ describe('SumUp admin endpoints (SumUpService)', () => {
       config,
       eventRepository,
     );
-    return { service, api };
+    return { service, api, query };
   }
 
   const user = { id: 'user-1' } as User;
@@ -106,9 +115,7 @@ describe('SumUp admin endpoints (SumUpService)', () => {
       await expectDisabled(service.listReaders(ORG_ID, user));
       await expectDisabled(service.pairReader(ORG_ID, '1234', 'R', user));
       await expectDisabled(service.testConnection(ORG_ID, user));
-      await expectDisabled(
-        service.initiateCheckout(ORG_ID, 'r1', 10, 'EUR', user),
-      );
+      await expectDisabled(service.initiateCheckout(ORG_ID, 'r1', 10, user));
       await expectDisabled(
         service.createOnlineCheckout(ORG_ID, 10, 'EUR', 'x', 'https://r'),
       );
@@ -131,9 +138,7 @@ describe('SumUp admin endpoints (SumUpService)', () => {
       { id: 'e1', status: EventStatus.TEST },
     ]);
 
-    await expectTestMode(
-      service.initiateCheckout(ORG_ID, 'r1', 10, 'EUR', user),
-    );
+    await expectTestMode(service.initiateCheckout(ORG_ID, 'r1', 10, user));
     expect(api.initiateCheckout).not.toHaveBeenCalled();
     // Kartenleser verwalten bleibt im Testmodus moeglich.
     await expect(service.listReaders(ORG_ID, user)).resolves.toEqual([]);
@@ -144,8 +149,86 @@ describe('SumUp admin endpoints (SumUpService)', () => {
       { id: 'e1', status: EventStatus.ACTIVE },
     ]);
 
-    await service.initiateCheckout(ORG_ID, 'r1', 10, 'EUR', user);
+    await service.initiateCheckout(ORG_ID, 'r1', 10, user);
     expect(api.initiateCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it('charges a reader checkout in the org currency, not the client one', async () => {
+    const { service, api } = setup(
+      true,
+      [{ id: 'e1', status: EventStatus.ACTIVE }],
+      'CHF',
+    );
+
+    await service.initiateCheckout(ORG_ID, 'r1', 10, user);
+    expect(api.initiateCheckout).toHaveBeenCalledWith(
+      'sup_sk_test_1234',
+      'MC123',
+      'r1',
+      expect.objectContaining({ amount: 10, currency: 'CHF' }),
+    );
+  });
+
+  describe('test connection: merchant account currency', () => {
+    it('refuses an EUR merchant account for a CHF organization', async () => {
+      const { service, api, query } = setup(true, [], 'CHF');
+      api.getMerchantCurrency.mockResolvedValue('EUR');
+
+      const call = service.testConnection(ORG_ID, user);
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      await expect(call).rejects.toMatchObject({
+        response: {
+          code: 'SUMUP_CURRENCY_MISMATCH',
+          params: { merchantCurrency: 'EUR', currency: 'CHF' },
+        },
+      });
+      const message = await call.catch(
+        (e: BadRequestException) =>
+          (e.getResponse() as { message: string }).message,
+      );
+      expect(message).toContain('EUR');
+      expect(message).toContain('CHF');
+      expect(api.getMerchantCurrency).toHaveBeenCalledWith(
+        'sup_sk_test_1234',
+        'MC123',
+      );
+      // Gespeichert, damit die Checkliste ohne SumUp-Aufruf vergleicht.
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('merchantCurrency'),
+        [ORG_ID, 'EUR'],
+      );
+    });
+
+    it('accepts a merchant account in the org currency and stores it', async () => {
+      const { service, api, query } = setup(true, [], 'CHF');
+      api.getMerchantCurrency.mockResolvedValue('CHF');
+
+      await expect(service.testConnection(ORG_ID, user)).resolves.toEqual({
+        success: true,
+      });
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('merchantCurrency'),
+        [ORG_ID, 'CHF'],
+      );
+    });
+
+    it('EUR organization with EUR merchant account: works as before', async () => {
+      const { service } = setup(true);
+
+      await expect(service.testConnection(ORG_ID, user)).resolves.toEqual({
+        success: true,
+      });
+    });
+
+    it('skips the check when SumUp does not tell the currency', async () => {
+      const { service, api, query } = setup(true, [], 'CHF');
+      api.getMerchantCurrency.mockResolvedValue(null);
+
+      await expect(service.testConnection(ORG_ID, user)).resolves.toEqual({
+        success: true,
+      });
+      expect(query).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -159,9 +242,10 @@ describe('SumUp device endpoints (DeviceApiController)', () => {
   function setup(
     enabled: boolean | undefined,
     eventStatus: EventStatus = EventStatus.ACTIVE,
+    currency = 'EUR',
   ) {
     const organizationRepository = {
-      findOne: jest.fn(() => Promise.resolve(organization(enabled))),
+      findOne: jest.fn(() => Promise.resolve(organization(enabled, currency))),
     };
     const event = { id: 'event-1', status: eventStatus };
     const eventRepository = {
@@ -243,6 +327,36 @@ describe('SumUp device endpoints (DeviceApiController)', () => {
     await expect(
       controller.initiateSumupCheckout(device, { amount: 10 }),
     ).resolves.toEqual({ data: { data: 'ok' } });
+    expect(api.initiateCheckout).toHaveBeenCalledWith(
+      'sup_sk_test_1234',
+      'MC123',
+      'reader-1',
+      { amount: 10, currency: 'EUR' },
+    );
+  });
+
+  it('charges in the org currency even if the POS still sends EUR', async () => {
+    const { controller, api } = setup(true, EventStatus.ACTIVE, 'CHF');
+
+    await controller.initiateSumupCheckout(device, {
+      amount: 10,
+      currency: 'EUR',
+    });
+    expect(api.initiateCheckout).toHaveBeenCalledWith(
+      'sup_sk_test_1234',
+      'MC123',
+      'reader-1',
+      { amount: 10, currency: 'CHF' },
+    );
+  });
+
+  it('EUR organization: an old POS sending EUR is charged in EUR', async () => {
+    const { controller, api } = setup(true);
+
+    await controller.initiateSumupCheckout(device, {
+      amount: 10,
+      currency: 'EUR',
+    });
     expect(api.initiateCheckout).toHaveBeenCalledWith(
       'sup_sk_test_1234',
       'MC123',

@@ -9,6 +9,9 @@
  *   „Cloud-TSE bald verfügbar“.
  */
 import { isCashWithoutTseAllowedByOperator } from '../../common/utils/operating-mode.util';
+import { orgCurrency } from '../../common/currency';
+import { isIntegrationEnabled } from '../integrations/integration-catalog';
+import type { OrganizationSettings } from '../../database/entities/organization.entity';
 import type { TseAvailability } from '../tse/tse.config';
 
 export type ChecklistStatus = 'ok' | 'todo' | 'info';
@@ -23,7 +26,8 @@ export interface ChecklistItem {
     | 'products'
     | 'shop_legal'
     | 'operating_mode'
-    | 'tse';
+    | 'tse'
+    | 'sumup_currency';
   status: ChecklistStatus;
   title: string;
   detail: string;
@@ -73,6 +77,35 @@ export interface ChecklistFacts {
     integrationEnabled: boolean;
     /** Fehlende Stammdaten (`taxNumber`, `street`, `zip`, `city`). */
     missingMasterData: string[];
+  };
+  /**
+   * SumUp-Konto gegen die Organisationswaehrung (sumUpCurrencyFacts).
+   * Ohne Angabe kein Abgleich.
+   */
+  sumup?: {
+    enabled: boolean;
+    /** Vom Verbindungstest gespeichert; null, solange unbekannt. */
+    merchantCurrency: string | null;
+    /** Waehrung der Organisation. */
+    currency: string;
+  };
+}
+
+/** Fakten fuer den Waehrungsabgleich mit SumUp aus den Einstellungen. */
+export function sumUpCurrencyFacts(
+  settings:
+    | Partial<Pick<OrganizationSettings, 'currency' | 'integrations' | 'sumup'>>
+    | null
+    | undefined,
+): NonNullable<ChecklistFacts['sumup']> {
+  const merchantCurrency = settings?.sumup?.merchantCurrency;
+  return {
+    enabled: isIntegrationEnabled(settings, 'sumup'),
+    merchantCurrency:
+      typeof merchantCurrency === 'string' && merchantCurrency
+        ? merchantCurrency.toUpperCase()
+        : null,
+    currency: orgCurrency({ settings }).code,
   };
 }
 
@@ -338,7 +371,28 @@ export function buildChecklist(facts: ChecklistFacts): ChecklistItem[] {
   const tse = tseItem(facts);
   if (tse) items.push(tse);
 
+  const sumupCurrency = sumUpCurrencyItem(facts);
+  if (sumupCurrency) items.push(sumupCurrency);
+
   return items;
+}
+
+/**
+ * SumUp-Konto in anderer Waehrung als die Organisation: blockierend, denn
+ * damit laesst sich am Lesegeraet nicht kassieren. Sonst kein Punkt.
+ */
+function sumUpCurrencyItem(facts: ChecklistFacts): ChecklistItem | null {
+  const s = facts.sumup;
+  if (!s?.enabled || !s.merchantCurrency) return null;
+  if (s.merchantCurrency === s.currency) return null;
+  return {
+    id: 'sumup_currency',
+    status: 'todo',
+    title: 'SumUp-Konto passt nicht zur Währung',
+    detail: `Dein SumUp-Konto rechnet in ${s.merchantCurrency}, deine Organisation in ${s.currency}. Verbinde ein SumUp-Konto in ${s.currency}, sonst klappt die Kartenzahlung nicht.`,
+    url: `${facts.appUrl}/integrations/sumup`,
+    linkLabel: 'SumUp',
+  };
 }
 
 function tseItem(facts: ChecklistFacts): ChecklistItem | null {

@@ -4,7 +4,10 @@ import { AiProviderError } from '../../ai/ai-provider.error';
 import {
   MENU_EXTRACTION_SCHEMA,
   MENU_EXTRACTION_SYSTEM_PROMPT,
+  MENU_TAX_RATES,
   NO_PRODUCTS_WARNING,
+  menuExtractionSchema,
+  menuExtractionSystemPrompt,
   mergeExtractions,
   validateExtraction,
 } from './menu-extraction.schema';
@@ -218,6 +221,85 @@ describe('validateExtraction', () => {
       properties: Record<string, unknown>;
     };
     expect(item.additionalProperties).toBe(false);
-    expect(item.required.sort()).toEqual(Object.keys(item.properties).sort());
+    expect([...item.required].sort()).toEqual(
+      Object.keys(item.properties).sort(),
+    );
+  });
+});
+
+/*
+ * Saetze und Vorschlagsregel je Land: das Schema nimmt die Saetze der
+ * Organisation, der Prompt fuer die Schweiz hat eine eigene Regel.
+ */
+describe('menu import per country', () => {
+  const taxRateOf = (schema: Record<string, unknown>) =>
+    (
+      schema.properties as Record<
+        string,
+        { items: { properties: Record<string, unknown> } }
+      >
+    ).products.items.properties.taxRate;
+
+  it('DE prompt and schema stay as today', () => {
+    expect(menuExtractionSystemPrompt('DE')).toBe(
+      MENU_EXTRACTION_SYSTEM_PROMPT,
+    );
+    expect(menuExtractionSystemPrompt(null)).toBe(
+      MENU_EXTRACTION_SYSTEM_PROMPT,
+    );
+    expect(menuExtractionSchema([...MENU_TAX_RATES])).toEqual(
+      MENU_EXTRACTION_SCHEMA,
+    );
+    expect(taxRateOf(MENU_EXTRACTION_SCHEMA)).toEqual({
+      type: 'integer',
+      enum: [0, 7, 19],
+    });
+  });
+
+  it('CH prompt carries the Swiss rule verbatim and no German rates', () => {
+    const prompt = menuExtractionSystemPrompt('CH');
+    expect(prompt).toContain(
+      'Speisen/alkoholfreie Getränke vor Ort 8.1, reiner Take-away 2.6, Alkohol immer 8.1; 3.8 nie',
+    );
+    expect(prompt).not.toContain('vor Ort 19');
+    expect(prompt).not.toContain('Preis in Euro');
+    // Der Rest der Regeln bleibt gleich.
+    expect(prompt).toContain('setze deposit bei JEDEM betroffenen Produkt');
+    expect(prompt).toContain('keine Beispielsätze');
+  });
+
+  it('the schema accepts the allowed rates of the org (CH: 8.1, 2.6, 0)', () => {
+    expect(taxRateOf(menuExtractionSchema([8.1, 2.6, 0]))).toEqual({
+      type: 'number',
+      enum: [8.1, 2.6, 0],
+    });
+  });
+
+  it('validation keeps products with an allowed rate and drops others', () => {
+    const product = (taxRate: number) => ({
+      name: `Bier ${taxRate}`,
+      category: 'Getränke',
+      description: null,
+      price: 5,
+      taxRate,
+      deposit: null,
+      variants: null,
+      confidence: 'high',
+      note: null,
+    });
+    const raw = {
+      categories: [],
+      products: [product(8.1), product(2.6), product(0), product(19)],
+      warnings: [],
+    };
+    const ch = validateExtraction(raw, [8.1, 2.6, 0]);
+    expect(ch.products.map((p) => p.taxRate)).toEqual([8.1, 2.6, 0]);
+    expect(ch.warnings).toContain(
+      'Ein Eintrag war unvollständig und wurde übersprungen',
+    );
+    // Ohne Angabe: deutsche Saetze wie bisher.
+    expect(validateExtraction(raw).products.map((p) => p.taxRate)).toEqual([
+      0, 19,
+    ]);
   });
 });

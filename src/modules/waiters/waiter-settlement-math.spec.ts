@@ -1,3 +1,4 @@
+import { currencyOf } from '../../common/currency';
 import {
   buildSettlementTotals,
   methodGroup,
@@ -225,6 +226,7 @@ describe('Kellnerabrechnung (Rechnung)', () => {
         empty: false,
       },
       'Kasse Theke',
+      currencyOf('EUR'),
     );
     expect(data).toMatchObject({
       title: 'ZWISCHENSTAND',

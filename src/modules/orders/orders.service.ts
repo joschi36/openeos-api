@@ -69,6 +69,11 @@ import {
 } from '../refunds/order-history.service';
 import { HISTORY_PAYMENT_FILTERS } from '../refunds/dto/refund.dto';
 import { orderTaxTotal } from '../print-jobs/receipt-tax.util';
+import {
+  DE_VAT_RULES,
+  vatRulesFor,
+  type CountryVatRules,
+} from '../../common/vat/country-vat-rules';
 import { GatewayService } from '../gateway/gateway.service';
 import { endOfDay, startOfDay } from '../../common/utils/date-range.util';
 import { saveOrderWithNumbers } from './order-numbering';
@@ -197,8 +202,17 @@ export class OrdersService {
     // Add items if provided
     if (createDto.items && createDto.items.length > 0) {
       const chargePfand = await this.shouldChargePfand(order);
+      const pfandRules = chargePfand
+        ? await this.vatRulesOf(order.organizationId)
+        : DE_VAT_RULES;
       for (const itemDto of createDto.items) {
-        await this.addItemToOrder(order, itemDto, user, chargePfand);
+        await this.addItemToOrder(
+          order,
+          itemDto,
+          user,
+          chargePfand,
+          pfandRules,
+        );
       }
 
       // Recalculate totals
@@ -563,7 +577,13 @@ export class OrdersService {
     }
 
     const chargePfand = await this.shouldChargePfand(order);
-    const added = await this.addItemToOrder(order, itemDto, user, chargePfand);
+    const added = await this.addItemToOrder(
+      order,
+      itemDto,
+      user,
+      chargePfand,
+      chargePfand ? await this.vatRulesOf(order.organizationId) : DE_VAT_RULES,
+    );
     await this.recalculateOrderTotals(order.id);
     await this.updateOrderStatus(order.id);
 
@@ -1470,6 +1490,15 @@ export class OrdersService {
     );
   }
 
+  /** Umsatzsteuer-Regeln des Landes der Organisation (Pfand, Trinkgeld). */
+  private async vatRulesOf(organizationId: string): Promise<CountryVatRules> {
+    const organization = await this.organizationRepository.findOne({
+      where: { id: organizationId },
+      select: ['id', 'country'],
+    });
+    return vatRulesFor(organization?.country);
+  }
+
   private async addItemToOrder(
     order: Order,
     itemDto:
@@ -1483,7 +1512,9 @@ export class OrdersService {
           isRefill?: boolean;
         },
     user: User,
-    chargePfand = true,
+    chargePfand: boolean,
+    /** Laenderregeln: in der Schweiz ist Pfand kein Entgelt (Satz 0). */
+    rules: CountryVatRules,
   ): Promise<OrderItem> {
     const product = await this.productRepository.findOne({
       where: orderProductWhere(order, itemDto.productId),
@@ -1536,7 +1567,7 @@ export class OrdersService {
     const pfandTypeId = depositAmount > 0 ? product.pfandTypeId : null;
     // Steuersatz des Pfands festhalten (Teil des Entgelts, Satz der Pfandart).
     const depositTaxRate =
-      depositAmount > 0 ? pfandVatRate(product.pfandType) : null;
+      depositAmount > 0 ? pfandVatRate(product.pfandType, rules) : null;
 
     // Determine the next sort order
     const existingItems = await this.orderItemRepository.count({
@@ -1842,12 +1873,13 @@ export class OrdersService {
     // wie auf dem Bon (siehe orderTaxTotal), nach Abzug des Rabatts.
     const organization = await this.organizationRepository.findOne({
       where: { id: order.organizationId },
-      select: ['id', 'settings'],
+      select: ['id', 'settings', 'country'],
     });
     order.taxTotal = orderTaxTotal(
       order.items,
       effectiveDiscount,
       organization?.settings?.vatExempt,
+      vatRulesFor(organization?.country),
       serviceFeeOf(order),
     );
     // Die Servicegebuehr (Shop) bleibt Teil der Bestellung.

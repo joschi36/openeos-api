@@ -18,6 +18,11 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { EventRefundVia } from '../../database/entities/event-billing-cancellation.entity';
 import { VAT_EXEMPT_NOTE } from '../../common/constants/billing-text';
+import {
+  PLATFORM_CURRENCY,
+  currencyOf,
+  formatMoney,
+} from '../../common/currency';
 import type { Transporter } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 
@@ -677,7 +682,10 @@ export class EmailService {
     const dateLabel = options.eventDate
       ? options.eventDate.toLocaleDateString('de-DE', { dateStyle: 'medium' })
       : '–';
-    const priceLabel = `${options.priceCharged.toFixed(2).replace('.', ',')} €`;
+    const priceLabel = formatMoney(
+      options.priceCharged,
+      currencyOf(PLATFORM_CURRENCY),
+    );
     const addr = options.billingAddress;
     const addressLine = addr
       ? [
@@ -842,7 +850,7 @@ export class EmailService {
             })
           : '–',
       ],
-      ['Betrag', `${options.amount.toFixed(2).replace('.', ',')} €`],
+      ['Betrag', formatMoney(options.amount, currencyOf(PLATFORM_CURRENCY))],
       [
         'Storniert von',
         options.initiatedBy === 'platform' ? 'Plattform-Admin' : 'Organisation',
@@ -1412,7 +1420,10 @@ export class EmailService {
         datenblock('Erstattung', [
           ['Veranstaltung', options.eventName],
           ['Organisation', options.organizationId],
-          ['Betrag', `${options.amount.toFixed(2).replace('.', ',')} €`],
+          [
+            'Betrag',
+            formatMoney(options.amount, currencyOf(PLATFORM_CURRENCY)),
+          ],
           ['Stripe-Erstattung', options.refundId],
           ['Grund', options.failureReason ?? 'unbekannt'],
         ]),

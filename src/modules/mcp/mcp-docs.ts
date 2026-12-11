@@ -7,6 +7,19 @@
  * keine Installationsanleitungen). Bei groesseren Aenderungen an der
  * Doku hier nachziehen.
  */
+import {
+  CURRENCIES,
+  type CurrencyDefinition,
+  formatMoney,
+} from '../../common/currency';
+
+/** Was die Doku je Organisation anpasst: Waehrung und Schweizer Pfandregel. */
+export interface McpOrgContext {
+  currency: CurrencyDefinition;
+  /** Pfand gehoert zum Entgelt (`vatRulesFor(country).pfandTaxable`). */
+  pfandTaxable: boolean;
+}
+
 export interface McpDoc {
   slug: string;
   title: string;
@@ -189,3 +202,35 @@ Helfer wählen Schichten ohne Login, tragen Name und E-Mail ein und bestätigen 
 `,
   },
 ];
+
+/* Stellen der Produkt-Doku, die von Waehrung und Land abhaengen (der Text
+   oben ist der deutsche/EUR-Stand). */
+const PRICE_EUR = '**Preis** (Pflicht, brutto in Euro)';
+const PFAND_EXAMPLE_EUR = '„Becher“ 2,00 €';
+const PFAND_VAT_DE =
+  'Jede Pfandart hat einen Steuersatz (`vatRate`, Standard: Regelsatz des Landes, in Deutschland 19 %): Pfand gehört zum Entgelt, die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Organisationen ohne Umsatzsteuer (Kleinunternehmer) weisen keine MwSt aus.';
+const PFAND_VAT_CH =
+  'In der Schweiz ist Pfand kein Entgelt (eigene Zeile, bei Rückgabe erstattet): die Pfandart hat keinen Steuersatz (`vatRate` weglassen), Pfand steht nicht in den MWST-Zahlen; die Berichte zeigen eingenommenes, ausgezahltes und offenes Pfand je Veranstaltung.';
+
+/**
+ * Doku fuer die Organisation des Tokens: EUR/Deutschland unveraendert
+ * (`MCP_DOCS`); sonst Preis in der Waehrung mit ihrem Schritt (CHF 0.05)
+ * und — wo Pfand kein Entgelt ist — die Schweizer Pfandregel.
+ */
+export function mcpDocsFor(
+  org: McpOrgContext = { currency: CURRENCIES.EUR, pfandTaxable: true },
+): McpDoc[] {
+  const { currency } = org;
+  if (currency.code === 'EUR' && org.pfandTaxable) return MCP_DOCS;
+  return MCP_DOCS.map((doc) => {
+    if (doc.slug !== 'produkte') return doc;
+    let text = doc.text;
+    if (currency.code !== 'EUR') {
+      text = text
+        .replace(PRICE_EUR, `**Preis** (Pflicht, brutto in ${currency.code})`)
+        .replace(PFAND_EXAMPLE_EUR, `„Becher“ ${formatMoney(2, currency)}`);
+    }
+    if (!org.pfandTaxable) text = text.replace(PFAND_VAT_DE, PFAND_VAT_CH);
+    return { ...doc, text };
+  });
+}

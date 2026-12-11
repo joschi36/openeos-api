@@ -90,7 +90,7 @@ export class ApplyMenuProductDto {
   @ApiProperty({
     example: 19,
     description:
-      'Steuersatz in Prozent; nur Sätze, die die Organisation führen darf (sonst 400 TAX_RATE_NOT_ALLOWED)',
+      'Steuersatz in Prozent: einer der Sätze der Organisation (GET /organizations/:id/tax-rates), sonst 400 TAX_RATE_NOT_ALLOWED',
   })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

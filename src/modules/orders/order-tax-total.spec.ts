@@ -7,6 +7,8 @@ import { DeviceApiController } from '../devices/device-api.controller';
 import { EventsShopCheckoutController } from '../events/events-shop-checkout.controller';
 import { buildReceiptTax, orderTaxTotal } from '../print-jobs/receipt-tax.util';
 import { OrdersService } from './orders.service';
+import { DE_VAT_RULES, vatRulesFor } from '../../common/vat/country-vat-rules';
+import { seededTaxRatesService } from '../tax-rates/testing/seeded-tax-rates';
 
 jest.mock('uuid', () => ({
   v4: () => jest.requireActual<typeof import('crypto')>('crypto').randomUUID(),
@@ -32,22 +34,22 @@ describe('orderTaxTotal', () => {
 
   it('is the VAT contained in the gross prices', () => {
     // Not 11.90 * 19 % + 10.70 * 7 % = 3.01.
-    expect(orderTaxTotal(items, 0, false)).toBe(2.6);
+    expect(orderTaxTotal(items, 0, false, DE_VAT_RULES)).toBe(2.6);
   });
 
   it('matches the receipt for the same order', () => {
-    expect(orderTaxTotal(items, 11.3, false)).toBe(
-      buildReceiptTax(items, 11.3, false).tax_amount,
+    expect(orderTaxTotal(items, 11.3, false, DE_VAT_RULES)).toBe(
+      buildReceiptTax(items, 11.3, false, DE_VAT_RULES).tax_amount,
     );
   });
 
   it('spreads the discount proportionally', () => {
-    expect(orderTaxTotal(items, 11.3, false)).toBe(1.3);
+    expect(orderTaxTotal(items, 11.3, false, DE_VAT_RULES)).toBe(1.3);
   });
 
   it('is 0 unless the organization is explicitly not VAT-exempt', () => {
-    expect(orderTaxTotal(items, 0, true)).toBe(0);
-    expect(orderTaxTotal(items, 0, undefined)).toBe(0);
+    expect(orderTaxTotal(items, 0, true, DE_VAT_RULES)).toBe(0);
+    expect(orderTaxTotal(items, 0, undefined, DE_VAT_RULES)).toBe(0);
   });
 });
 
@@ -59,7 +61,7 @@ describe('Pfand im Entgelt (2026-11)', () => {
   ];
 
   it('adds the deposit to the VAT line of its rate', () => {
-    expect(buildReceiptTax(items, 0, false)).toEqual({
+    expect(buildReceiptTax(items, 0, false, DE_VAT_RULES)).toEqual({
       // 6,00 * 19 / 119 = 0,96; 6,42 * 7 / 107 = 0,42
       tax_amount: 1.38,
       tax_lines: [
@@ -74,6 +76,7 @@ describe('Pfand im Entgelt (2026-11)', () => {
       [item(10, 19, { quantity: 2, depositAmount: 1, depositTaxRate: 19 })],
       5,
       false,
+      DE_VAT_RULES,
     );
     // 10 - 5 Rabatt + 2 Pfand = 7 brutto zu 19 %
     expect(tax.tax_lines).toEqual([
@@ -83,15 +86,15 @@ describe('Pfand im Entgelt (2026-11)', () => {
 
   it('keeps old positions (no deposit rate stored) as before: deposit not taxable', () => {
     const legacy = [item(4, 19, { depositAmount: 2 })];
-    expect(buildReceiptTax(legacy, 0, false).tax_lines).toEqual([
+    expect(buildReceiptTax(legacy, 0, false, DE_VAT_RULES).tax_lines).toEqual([
       { rate: 19, gross: 4, tax: 0.64, net: 3.36 },
     ]);
   });
 
   it('shows no VAT for VAT-exempt organizations (Kleinunternehmer)', () => {
-    expect(buildReceiptTax(items, 0, true)).toEqual({});
-    expect(buildReceiptTax(items, 0, undefined)).toEqual({});
-    expect(orderTaxTotal(items, 0, true)).toBe(0);
+    expect(buildReceiptTax(items, 0, true, DE_VAT_RULES)).toEqual({});
+    expect(buildReceiptTax(items, 0, undefined, DE_VAT_RULES)).toEqual({});
+    expect(orderTaxTotal(items, 0, true, DE_VAT_RULES)).toBe(0);
   });
 });
 
@@ -118,6 +121,7 @@ describe.each([
         manager,
         id,
         vatExempt,
+        vatRulesFor('DE'),
       ),
   ],
 ])('%s.recalculateOrderTotals', (_name, invoke) => {
@@ -175,8 +179,80 @@ describe.each([
   });
 });
 
+/*
+ * Laenderregeln (Design §4a): bei Schweizer Organisationen zaehlt Pfand
+ * nicht zur MWST — beide recalculateOrderTotals reichen die Regeln des
+ * Landes der Organisation an orderTaxTotal weiter.
+ */
+describe('recalculateOrderTotals with a Swiss organization', () => {
+  function order(): Order {
+    return {
+      id: 'order-1',
+      organizationId: 'org-1',
+      discountAmount: 0,
+      tipAmount: 0,
+      items: [
+        item(5, 8.1, { quantity: 1, depositAmount: 2, depositTaxRate: 8.1 }),
+      ],
+    } as unknown as Order;
+  }
+
+  function self(country: string) {
+    const saved: Order[] = [];
+    return {
+      saved,
+      orderRepository: {
+        findOne: jest.fn(() => Promise.resolve(order())),
+        save: jest.fn((o: Order) => {
+          saved.push({ ...o } as Order);
+          return Promise.resolve(o);
+        }),
+      },
+      organizationRepository: {
+        findOne: jest.fn(() =>
+          Promise.resolve({
+            id: 'org-1',
+            country,
+            settings: { vatExempt: false },
+          }),
+        ),
+      },
+    };
+  }
+
+  it('OrdersService: Pfand excluded for CH, included for DE', async () => {
+    const ch = self('CH');
+    await recalcOf(OrdersService.prototype).call(ch, 'order-1');
+    // 5,00 * 8,1 / 108,1 = 0,37 (ohne die 2,00 Pfand)
+    expect(ch.saved[0].taxTotal).toBe(0.37);
+    expect(ch.saved[0].total).toBe(7);
+    const de = self('DE');
+    await recalcOf(OrdersService.prototype).call(de, 'order-1');
+    expect(de.saved[0].taxTotal).toBe(0.52);
+  });
+
+  it('DeviceApiController: rules passed in from the order creation', async () => {
+    const ch = self('CH');
+    const manager = {
+      findOne: ch.orderRepository.findOne,
+      save: ch.orderRepository.save,
+    };
+    await recalcOf(DeviceApiController.prototype).call(
+      ch,
+      manager,
+      'order-1',
+      false,
+      vatRulesFor('CH'),
+    );
+    expect(ch.saved[0].taxTotal).toBe(0.37);
+  });
+});
+
 describe('EventsShopCheckoutController.createOrderFromCheckout', () => {
-  async function run(vatExempt: boolean | undefined) {
+  async function run(
+    vatExempt: boolean | undefined,
+    extra: { country?: string | null; realTaxRates?: boolean } = {},
+  ) {
     const savedOrders: Order[] = [];
     const savedItems: OrderItem[][] = [];
     const resolved = <T>(value: T) => jest.fn(() => Promise.resolve(value));
@@ -190,8 +266,14 @@ describe('EventsShopCheckoutController.createOrderFromCheckout', () => {
       },
       categoryRepository: { find: resolved([]) },
       organizationRepository: {
-        findOne: resolved({ id: 'org-1', settings: { vatExempt } }),
+        findOne: resolved({
+          id: 'org-1',
+          country: extra.country,
+          settings: { vatExempt },
+        }),
       },
+      // Echter TaxRatesService ueber den Saetzen der Migration.
+      ...(extra.realTaxRates ? { taxRates: seededTaxRatesService() } : {}),
       orderRepository: {
         // saveOrderWithNumbers: lock + MAX queries, then insert.
         manager: {
@@ -270,6 +352,24 @@ describe('EventsShopCheckoutController.createOrderFromCheckout', () => {
   it('stores 0 for VAT-exempt organizations', async () => {
     const { order } = await run(true);
     expect(order.taxTotal).toBe(0);
+  });
+
+  it('service fee rate = standard rate of the org country (DE 19, CH 8.1)', async () => {
+    const de = await run(false, { country: 'DE', realTaxRates: true });
+    expect(de.order).toMatchObject({ serviceFee: 0.5, serviceFeeTaxRate: 19 });
+    const ch = await run(false, { country: 'CH', realTaxRates: true });
+    expect(ch.order).toMatchObject({ serviceFee: 0.5, serviceFeeTaxRate: 8.1 });
+    // 0,50 * 8,1 / 108,1 = 0,04 neben der Ware (19 % / 7 % aus den Produkten).
+    expect(ch.order.taxTotal).toBe(2.64);
+  });
+
+  it('no country (VAT-liable) and exempt DE orgs keep the 19 % fee rate as before', async () => {
+    const noCountry = await run(false, { country: null, realTaxRates: true });
+    expect(noCountry.order).toMatchObject({ serviceFeeTaxRate: 19 });
+    expect(noCountry.order.taxTotal).toBe(2.68);
+    const exempt = await run(true, { country: 'DE', realTaxRates: true });
+    expect(exempt.order).toMatchObject({ serviceFeeTaxRate: 19 });
+    expect(exempt.order.taxTotal).toBe(0);
   });
 
   it('announces the guest order to POS devices', async () => {

@@ -1,4 +1,4 @@
-import { buildVatReport } from './vat-report';
+import { buildVatReport, tipsForVat } from './vat-report';
 
 describe('buildVatReport (Umsatzsteuer je Satz)', () => {
   const sales = {
@@ -137,5 +137,64 @@ describe('buildVatReport (Umsatzsteuer je Satz)', () => {
     expect(report.rows).toEqual([
       expect.objectContaining({ rate: 0, tips: 1, gross: 10, tax: 0 }),
     ]);
+  });
+
+  it('Switzerland: Pfand is not consideration — no deposits, returns or Pfand refunds in the VAT figures', () => {
+    const report = buildVatReport({
+      vatExempt: false,
+      pfandTaxable: false,
+      sales: {
+        goodsByRate: new Map([[8.1, 2000]]),
+        depositsByRate: new Map([[0, 400]]),
+      },
+      goodwillRefunds: [
+        { goods: { '8.1': 500 }, pfand: 200, pfandByRate: { '0': 200 } },
+      ],
+      pfandReturnLines: [{ unitAmount: 2, quantity: 3, vatRate: 0 }],
+    });
+    expect(report.rows).toEqual([
+      {
+        rate: 8.1,
+        goods: 15,
+        deposits: 0,
+        depositReturns: 0,
+        tips: 0,
+        singlePurposeTokens: 0,
+        gross: 15,
+        tax: 1.12,
+        net: 13.88,
+      },
+    ]);
+    expect(report.total.deposits).toBe(0);
+    expect(report.total.depositReturns).toBe(0);
+  });
+});
+
+describe('tipsForVat', () => {
+  const orders = [
+    {
+      goods: new Map([
+        [19, 900],
+        [7, 290],
+      ]),
+      tip: 250,
+      employee: 150,
+    },
+  ];
+
+  it('Germany: club tips at the goods rates, employee tips informational (unchanged)', () => {
+    const { clubByRate, employeeCents } = tipsForVat(orders, true);
+    expect([...clubByRate]).toEqual([
+      // Verhaeltnis der Nettoentgelte (wie `tipByRate`)
+      [19, 74],
+      [7, 26],
+    ]);
+    expect(employeeCents).toBe(150);
+  });
+
+  it('Switzerland: no tip is consideration (BI 08 Ziff. 8.3) — all informational', () => {
+    const { clubByRate, employeeCents } = tipsForVat(orders, false);
+    expect(clubByRate.size).toBe(0);
+    expect(employeeCents).toBe(250);
   });
 });

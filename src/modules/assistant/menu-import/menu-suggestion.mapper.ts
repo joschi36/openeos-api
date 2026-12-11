@@ -9,7 +9,7 @@ import { RawMenuExtraction } from './menu-extraction.schema';
 import {
   mapGermanTaxRate,
   type TaxRateOption,
-} from '../../../common/constants/tax-rates';
+} from '../../tax-rates/tax-rates.service';
 
 export interface ExistingCategory {
   id: string;
@@ -28,7 +28,7 @@ export interface MapperInput {
   /** Steuerbefreite Organisation: alle Saetze werden 0. */
   vatExempt: boolean;
   /**
-   * Saetze, die die Organisation fuehren darf (`taxRatesFor`). Das Modell
+   * Saetze, die die Organisation fuehren darf (`TaxRatesService.allowedFor`). Das Modell
    * schlaegt deutsche Saetze vor (19 / 7 / 0); andere Laender bekommen
    * ihren Regel- bzw. ermaessigten Satz. Fehlt die Liste, bleibt der
    * Vorschlag, wie er ist.

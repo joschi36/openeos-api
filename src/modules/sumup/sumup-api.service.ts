@@ -10,6 +10,7 @@ import {
   ErrorMessages,
   ErrorReasons,
 } from '../../common/constants/error-codes';
+import { currencyOf } from '../../common/currency';
 
 // SumUp SDK's APIError has { status, error, response } but is not exported separately
 interface SumUpAPIError extends Error {
@@ -117,6 +118,10 @@ interface SumUpClient {
       readerId: string,
       body?: SumUp.Readers.CreateReaderTerminateParams,
     ): Promise<void>;
+  };
+  merchants: {
+    /** `GET /v1/merchants/{merchant_code}`. */
+    get(merchantCode: string): Promise<SumUp.Merchants.Merchant>;
   };
   transactions: {
     get(
@@ -232,6 +237,34 @@ export class SumUpApiService {
       const result = await client.readers.list(merchantCode);
       return result?.items || [];
     }, 'listReaders');
+  }
+
+  /**
+   * Waehrung des SumUp-Kontos: `default_currency` aus
+   * `GET /v1/merchants/{merchant_code}` (Merchants-API; im SDK
+   * `merchants.get`, Pflichtfeld laut SumUps OpenAPI-Beschreibung).
+   * `null`, wenn SumUp sie nicht liefert oder die Abfrage scheitert (z. B.
+   * ein API-Schluessel ohne Berechtigung dafuer) — der Aufrufer
+   * ueberspringt dann den Abgleich, statt das Verbinden zu blockieren.
+   */
+  async getMerchantCurrency(
+    apiKey: string,
+    merchantCode: string,
+  ): Promise<string | null> {
+    const client = this.createClient(apiKey);
+    try {
+      const merchant = await client.merchants.get(merchantCode);
+      const currency = merchant?.default_currency;
+      return typeof currency === 'string' && /^[A-Za-z]{3}$/.test(currency)
+        ? currency.toUpperCase()
+        : null;
+    } catch (error: unknown) {
+      const { status, type } = this.extractSumUpError(error);
+      this.logger.warn(
+        `SumUp merchant currency lookup failed: status=${status} type=${type}`,
+      );
+      return null;
+    }
   }
 
   async pairReader(
@@ -383,11 +416,14 @@ export class SumUpApiService {
   ): Promise<SumUp.Readers.CreateReaderCheckoutResponse> {
     const client = this.createClient(apiKey);
 
+    // Betrag in Kleinsteinheiten; deren Stellenzahl kommt aus dem
+    // Waehrungsregister (EUR und CHF: 2).
+    const { minorUnits } = currencyOf(data.currency);
     const checkoutRequest: SumUp.Readers.CreateReaderCheckoutRequest = {
       total_amount: {
-        value: Math.round(data.amount * 100),
+        value: Math.round(data.amount * 10 ** minorUnits),
         currency: data.currency,
-        minor_unit: 2,
+        minor_unit: minorUnits,
       },
     };
 

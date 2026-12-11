@@ -1,11 +1,21 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { type CurrencyDefinition } from '../../common/currency';
+
 /**
  * Gefuehrte Ablaeufe als MCP-Prompts. Der Text geht an das Modell und
  * ist deshalb Englisch; was es dem Menschen sagt, soll Deutsch sein.
  */
-export function registerPrompts(server: McpServer): void {
+export function registerPrompts(
+  server: McpServer,
+  currency: CurrencyDefinition,
+): void {
+  /* EUR wie bisher; CHF im Schweizer Format wie Kasse und Bon. */
+  const amounts =
+    currency.code === 'EUR'
+      ? 'Amounts in EUR with two decimals, German number format.'
+      : `Amounts in ${currency.code} with two decimals, Swiss number format (1'234.50).`;
   server.registerPrompt(
     'setup_event',
     {
@@ -87,7 +97,8 @@ export function registerPrompts(server: McpServer): void {
                 : 'Cover the whole event.',
               '',
               'Call get_sales_report with sections ["summary","products","categories","payments","hourly"] (and "net" if refunds matter). Optionally list_orders with status=cancelled for cancellations.',
-              'Report: total revenue and order count, average receipt, top 5 products with quantity and revenue, revenue by category, payment method split, the busiest hours, Pfand balance, cancellations. Amounts in EUR with two decimals, German number format.',
+              'Report: total revenue and order count, average receipt, top 5 products with quantity and revenue, revenue by category, payment method split, the busiest hours, Pfand balance, cancellations. ' +
+                amounts,
               'Point out anything unusual (many cancellations, a product selling far below others, refunds). Keep it under 200 words; use a few bullet points.',
               'If the report has operatingMode "orders_only" (Nur Bons), OpenEOS shows no prices and collected no money: the report has counts only. Never mention revenue (Umsatz) or amounts; report orders, items and quantities, top products by quantity, the busiest hours and cancellations, and skip average receipt, payment split and Pfand.',
             ].join('\n'),

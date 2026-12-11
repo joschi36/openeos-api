@@ -13,6 +13,11 @@ import { randomUUID } from 'crypto';
 import { DataSource, In, type EntityManager } from 'typeorm';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import {
+  formatMoney,
+  orgCurrency,
+  type CurrencyDefinition,
+} from '../../common/currency';
+import {
   Order,
   OrderStatus,
   PaymentStatus,
@@ -60,6 +65,7 @@ import {
   tokenOverpaymentError,
   type TokenOrderInput,
 } from '../tokens/token-rules';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { BatchPaymentDto } from './dto/batch-payment.dto';
 import { NO_ATTRIBUTION, type Attribution } from '../waiters/waiter-operator';
 
@@ -307,6 +313,7 @@ export class PaymentsBatchService {
       assertIntegrationEnabled(organization?.settings, 'sumup');
     }
     if (!tokensOnly) assertCashAllowed(organization, dto.paymentMethod);
+    const currency = orgCurrency(organization);
 
     const locked = await manager.find(Order, {
       where: { id: In(dto.orderIds), organizationId },
@@ -418,6 +425,7 @@ export class PaymentsBatchService {
           itemsOf(order.id),
           order.discountAmount,
           organization?.settings?.vatExempt,
+          vatRulesFor(organization?.country),
           serviceFeeOf(order),
         );
         adjusted.set(order.id, {
@@ -458,12 +466,13 @@ export class PaymentsBatchService {
       tenders,
       excessAsTip: dto.tokenExcessAsTip === true,
       adjusted,
+      currency,
     });
     if (tokensOnly && tokens.moneyDueCents > 0) {
       throw new BadRequestException({
         code: ErrorCodes.VALIDATION_ERROR,
         reason: ErrorReasons.TOKEN_AMOUNT_INSUFFICIENT,
-        message: `Die Marken reichen nicht: ${(tokens.moneyDueCents / 100).toFixed(2).replace('.', ',')} € sind noch offen. Kassiere den Rest bar oder mit Karte.`,
+        message: `Die Marken reichen nicht: ${formatMoney(tokens.moneyDueCents / 100, currency)} sind noch offen. Kassiere den Rest bar oder mit Karte.`,
         params: { missing: tokens.moneyDueCents / 100 },
       });
     }
@@ -484,7 +493,7 @@ export class PaymentsBatchService {
       throw new BadRequestException({
         code: ErrorCodes.VALIDATION_ERROR,
         reason: ErrorReasons.PAYMENT_AMOUNT_MISMATCH,
-        message: `Gegeben (${dto.amountReceived.toFixed(2)} €) ist weniger als der offene Betrag (${totalDue.toFixed(2)} €).`,
+        message: `Gegeben (${formatMoney(dto.amountReceived, currency)}) ist weniger als der offene Betrag (${formatMoney(totalDue, currency)}).`,
         params: { expected: totalDue, received: dto.amountReceived },
       });
     }
@@ -639,6 +648,8 @@ export class PaymentsBatchService {
       tenders: { tokenTypeId: string; count: number }[];
       excessAsTip: boolean;
       adjusted: Map<string, Record<string, unknown>>;
+      /** Waehrung der Organisation (Betraege in den Fehlermeldungen). */
+      currency: CurrencyDefinition;
     },
   ): Promise<{
     perOrder: Map<string, Map<string, number>>;
@@ -698,10 +709,11 @@ export class PaymentsBatchService {
             (id) => types.get(id)?.name ?? id,
           ),
           allocation.excessCents,
+          input.currency,
         );
       }
       if (!input.excessAsTip)
-        throw tokenOverpaymentError(allocation.excessCents);
+        throw tokenOverpaymentError(allocation.excessCents, input.currency);
       // Rest als Trinkgeld der letzten Bestellung, bezahlt mit den Marken.
       tipAddedCents = allocation.excessCents;
       const last = input.orders[input.orders.length - 1];

@@ -21,6 +21,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { COUNTRY_CODES } from '../../../common/constants/countries';
+import { CURRENCIES } from '../../../common/currency';
 
 export class SetDiscountDto {
   @ApiProperty({ example: 15, description: 'Rabattprozentsatz (0-100)' })
@@ -292,9 +293,42 @@ export class SetOrganizationCountryAdminDto {
   @IsIn(COUNTRY_CODES, { message: 'Bitte wähle ein Land aus der Liste.' })
   country: string;
 
+  @ApiPropertyOptional({
+    example: 'CHF',
+    description:
+      'Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt.',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(CURRENCIES))
+  currency?: string;
+
   @ApiProperty({
     example: 'Verein sitzt in Österreich, Antrag per E-Mail vom 01.11.2026',
     description: 'Anlass (Verlauf, Admin-Protokoll, Bescheinigung)',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  reason: string;
+}
+
+/** Waehrung einer Organisation setzen (Super-Admin, auch abweichend vom Land). */
+export class SetOrganizationCurrencyAdminDto {
+  @ApiProperty({
+    example: 'CHF',
+    description: 'Waehrungscode aus der Registry',
+  })
+  @IsIn(Object.keys(CURRENCIES), {
+    message: 'Bitte wähle eine unterstützte Währung.',
+  })
+  currency: string;
+
+  @ApiProperty({
+    example: 'Verein sitzt in Deutschland, rechnet aber in CHF ab',
+    description: 'Anlass (Admin-Protokoll)',
   })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

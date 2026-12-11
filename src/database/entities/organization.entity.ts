@@ -38,6 +38,8 @@ export interface OrganizationLegalSettings {
 
 export interface OrganizationSettings {
   currency: string;
+  /** Von einem Super-Admin gesetzt: die Waehrung muss nicht zum Land passen. */
+  currencyOverride?: boolean;
   timezone: string;
   locale: string;
   taxId?: string;
@@ -103,6 +105,12 @@ export interface OrganizationSettings {
     merchantCode: string;
     affiliateKey?: string;
     appId?: string;
+    /**
+     * Waehrung des SumUp-Kontos (ISO 4217), vom Verbindungstest ermittelt
+     * und nur vom Server geschrieben. Die Checkliste vergleicht sie mit
+     * `currency`, ohne SumUp zu fragen.
+     */
+    merchantCurrency?: string;
   };
   /**
    * Schalter je Integration (Schluessel aus INTEGRATION_IDS). Getrennt von

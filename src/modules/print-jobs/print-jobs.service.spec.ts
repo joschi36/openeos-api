@@ -1,3 +1,4 @@
+import { orgCurrency } from '../../common/currency';
 import {
   PrintJob,
   PrintJobStatus,
@@ -120,12 +121,59 @@ describe('PrintJobsService — Betriebsart „Nur Bons“', () => {
       expect(sentEvent().payload).toEqual({
         ...kitchenPayload,
         hide_prices: hidden,
+        currency: orgCurrency(null),
       });
       expect((job.payload.data as { hide_prices: boolean }).hide_prices).toBe(
         hidden,
       );
     },
   );
+});
+
+describe('PrintJobsService — currency in job data', () => {
+  it('workflow jobs carry the CHF currency definition', async () => {
+    const { service, printJobRepository, sentEvent } = setup();
+    (
+      service as unknown as {
+        printerRepository: { manager: { findOne: jest.Mock } };
+      }
+    ).printerRepository.manager.findOne.mockResolvedValueOnce({
+      id: ORG,
+      country: 'CH',
+      operatingMode: 'full',
+      settings: { currency: 'CHF' },
+    });
+    void printJobRepository;
+    const job = await service.createFromWorkflow(
+      ORG,
+      PRINTER,
+      null,
+      'order-1',
+      1,
+      kitchenPayload,
+      null,
+      'order_ticket',
+    );
+    await Promise.resolve();
+    const data = job.payload.data as { currency: { ascii: string } };
+    expect(data.currency.ascii).toBe('CHF');
+    expect((sentEvent().payload as typeof data).currency.ascii).toBe('CHF');
+  });
+
+  it('workflow jobs default to EUR', async () => {
+    const { service } = setup();
+    const job = await service.createFromWorkflow(
+      ORG,
+      PRINTER,
+      null,
+      'order-1',
+      1,
+      kitchenPayload,
+    );
+    expect(
+      (job.payload.data as { currency: { code: string } }).currency.code,
+    ).toBe('EUR');
+  });
 });
 
 describe('PrintJobsService template resolution', () => {
@@ -149,7 +197,11 @@ describe('PrintJobsService template resolution', () => {
       printerId: PRINTER,
       templateName: 'kitchen_ticket',
       copies: 1,
-      payload: { ...kitchenPayload, hide_prices: false },
+      payload: {
+        ...kitchenPayload,
+        hide_prices: false,
+        currency: orgCurrency(null),
+      },
     });
     // Persisted so later deliveries can reproduce the same event.
     expect(job.payload.templateName).toBe('kitchen_ticket');
@@ -233,7 +285,11 @@ describe('PrintJobsService template resolution', () => {
       printerId: PRINTER,
       templateName: 'receipt',
       copies: 2,
-      payload: { ...receiptPayload, hide_prices: false },
+      payload: {
+        ...receiptPayload,
+        hide_prices: false,
+        currency: orgCurrency(null),
+      },
     });
 
     const stored = jobs.get(job.id) as PrintJob;
@@ -295,7 +351,7 @@ describe('PrintJobsService template resolution', () => {
       printerId: PRINTER,
       templateName: 'receipt',
       copies: 3,
-      payload: data,
+      payload: { ...data, currency: orgCurrency(null) },
     });
     expect(service.buildAgentJobEvent(jobs.get(job.id) as PrintJob)).toEqual(
       sentEvent(),

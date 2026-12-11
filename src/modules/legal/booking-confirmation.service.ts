@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
+import { PLATFORM_CURRENCY } from '../../common/currency';
 import { Event, Organization } from '../../database/entities';
 import { TseUnit } from '../../database/entities/tse-unit.entity';
 import { EmailService } from '../email/email.service';
@@ -83,7 +84,7 @@ export class BookingConfirmationService {
           days: event.billedDays,
           tseIncluded: event.tseIncluded === true,
           amount: input.amount,
-          currency: organization.settings?.currency || 'EUR',
+          currency: PLATFORM_CURRENCY,
           paymentMethod: input.paymentMethod,
           invoiceNumber: input.invoiceNumber ?? null,
           bookedAt: event.paidAt ?? new Date(),

@@ -115,7 +115,7 @@ export class ReportTools {
     return defineTool({
       name: 'get_sales_report',
       description:
-        'Sales figures (EUR) for an event and/or date range: summary (revenue, orders, average receipt, Pfand, cancellations), net (items revenue, refunds, tips, net), by product, by category, by hour (only hours with orders), by payment method, by channel, VAT per rate (vat: goods, Pfand sold and Pfand returned per VAT rate with contained VAT; Pfand is part of the consideration and carries the VAT rate of its Pfand type, bookings before 2026-11 without a rate count as 0 %; vatExempt organizations show no VAT). Pick sections to keep the answer small. Needs the reports permission. ' +
+        "Sales figures (in the organization's currency) for an event and/or date range: summary (revenue, orders, average receipt, Pfand, cancellations), net (items revenue, refunds, tips, net), by product, by category, by hour (only hours with orders), by payment method, by channel, VAT per rate (vat: goods, Pfand sold and Pfand returned per VAT rate with contained VAT; Pfand is part of the consideration and carries the VAT rate of its Pfand type, bookings before 2026-11 without a rate count as 0 %; vatExempt organizations show no VAT; Swiss organizations: Pfand and tips are not consideration and stay out of the VAT figures — summary.pfand shows collected, refunded and net per event instead). Pick sections to keep the answer small. Needs the reports permission. " +
         'If the answer has operatingMode "orders_only" (Nur Bons), OpenEOS only takes orders, shows no prices and collects no money: the answer contains counts only (orders, items, quantities) and no amounts, net or payments sections — never talk about revenue (Umsatz).',
       inputSchema: z
         .object({
@@ -174,6 +174,8 @@ export class ReportTools {
                 pfandBalance: money(s.pfandBalance),
                 cancelledOrders: s.cancelledOrders,
                 cancellationRatePercent: money(s.cancellationRate),
+                // Schweiz: Pfand ist kein Entgelt (eingenommen/ausgezahlt/offen).
+                ...(s.pfand ? { pfand: s.pfand } : {}),
               };
         }
         if (wants.has('net')) {
@@ -285,7 +287,7 @@ export class ReportTools {
     return defineTool({
       name: 'list_orders',
       description:
-        'Orders (newest first), anonymised: number, time, status, totals in EUR, payment methods, table; includeItems adds line items. No guest or cashier data. offset should be a multiple of limit. In operating mode orders_only (Nur Bons) there are no amounts.',
+        "Orders (newest first), anonymised: number, time, status, totals in the organization's currency, payment methods, table; includeItems adds line items. No guest or cashier data. offset should be a multiple of limit. In operating mode orders_only (Nur Bons) there are no amounts.",
       inputSchema: z
         .object({
           eventId: uuid.optional(),

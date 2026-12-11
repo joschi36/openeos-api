@@ -187,6 +187,14 @@ function setup(
     inputFiles,
     { kick } as unknown as MenuImportWorkerService,
     gateway,
+    {
+      allowedFor: (org: { settings?: { vatExempt?: boolean } }) =>
+        Promise.resolve(
+          org.settings?.vatExempt === false
+            ? [{ rate: 19 }, { rate: 7 }, { rate: 0 }]
+            : [{ rate: 0 }],
+        ),
+    } as never,
     configService,
   );
   return {

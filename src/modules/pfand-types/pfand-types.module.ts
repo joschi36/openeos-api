@@ -11,6 +11,7 @@ import {
 } from '../../database/entities';
 import { GatewayModule } from '../gateway/gateway.module';
 import { PrintJobsModule } from '../print-jobs/print-jobs.module';
+import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 
 @Module({
   imports: [
@@ -18,6 +19,8 @@ import { PrintJobsModule } from '../print-jobs/print-jobs.module';
     forwardRef(() => GatewayModule),
     forwardRef(() => PrintJobsModule),
     TseModule,
+    // Saetze der Organisation fuer Pfandarten (Laenderregeln).
+    TaxRatesModule,
   ],
   controllers: [PfandTypesController],
   providers: [PfandTypesService, PfandReturnsService],

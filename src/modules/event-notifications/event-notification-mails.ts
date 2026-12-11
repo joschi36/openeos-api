@@ -7,6 +7,10 @@
  * Links in die App.
  */
 import {
+  currencyOf,
+  formatMoney as formatMoneyIn,
+} from '../../common/currency';
+import {
   absatz,
   checkliste,
   datenblock,
@@ -107,15 +111,8 @@ export function formatDeadline(date: Date, timeZone: string): string {
   return `${formatDay(date, timeZone)}, ${time} Uhr`;
 }
 
-export function formatMoney(amount: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat('de-DE', {
-      style: 'currency',
-      currency: currency || 'EUR',
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(2).replace('.', ',')} ${currency}`;
-  }
+function formatMoney(amount: number, currency: string): string {
+  return formatMoneyIn(amount, currencyOf(currency));
 }
 
 function formatCount(n: number): string {

@@ -90,7 +90,7 @@ export class EventBillingController {
     summary: 'Pflichtangaben vor dem Kauf speichern (Admins)',
     description:
       'Offizieller Name (`settings.legalName`), Rechnungsanschrift (`billingAddress`) und optional Steuernummer mit Bundesland, USt-IdNr. und W-IdNr. ' +
-      '(`settings.taxNumber`/`taxState`/`vatId`/`wIdNr`, Format DE geprüft: 400 `TAX_ID_INVALID` mit `params.field`; beim 13-stelligen ELSTER-Format wird das Bundesland abgeleitet). ' +
+      '(`settings.taxNumber`/`taxState`/`vatId`/`wIdNr`, Format DE geprüft, MWST-Nummer bei Organisationen in der Schweiz im Format `CHE-123.456.789 MWST`: 400 `TAX_ID_INVALID` mit `params.field`; beim 13-stelligen ELSTER-Format wird das Bundesland abgeleitet). ' +
       'Mit `eventId` + `venue` zusätzlich der Festort der Veranstaltung (Betriebsstätte, `null` = Anschrift der Organisation), mit `transmissionMandate: true` + `transmissionMandateVersion` der Auftrag zur Übermittlung der Mitteilung nach § 146a Abs. 4 AO (Nachweis mit IP und Browser). ' +
       'Ist die Anschrift der Organisation (Kontakt) noch leer, wird sie mit der Rechnungsanschrift gefüllt. ' +
       'Antwort: der neue Stand wie `masterData` in `GET …/events/:eventId/billing`.',

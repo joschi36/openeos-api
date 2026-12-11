@@ -10,7 +10,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SumUpService } from './sumup.service';
 import { CurrentUser } from '../../common/decorators';
 import { User } from '../../database/entities';
@@ -24,6 +24,11 @@ export class SumUpController {
 
   @Post('test-connection')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Test the SumUp credentials',
+    description:
+      'Prüft die Zugangsdaten und gleicht die Währung des SumUp-Kontos mit der der Organisation ab (gespeichert als `settings.sumup.merchantCurrency`). Andere Währung: 400 SUMUP_CURRENCY_MISMATCH. Liefert SumUp keine Währung, entfällt der Abgleich.',
+  })
   testConnection(
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
     @CurrentUser() user: User,
@@ -94,11 +99,12 @@ export class SumUpController {
     @Body() checkoutDto: InitiateCheckoutDto,
     @CurrentUser() user: User,
   ) {
+    // `checkoutDto.currency` ist veraltet und wird ignoriert: es gilt die
+    // Waehrung der Organisation.
     return this.sumUpService.initiateCheckout(
       organizationId,
       readerId,
       checkoutDto.amount,
-      checkoutDto.currency,
       user,
     );
   }

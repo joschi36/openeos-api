@@ -1,3 +1,4 @@
+import { currencyOf, formatAmount } from '../../common/currency';
 import { printDateTime } from './waiter-settlements.service';
 
 type WaiterExport = Awaited<
@@ -65,7 +66,7 @@ export function waiterExportCsv(data: WaiterExport): string {
     rows.push([
       'Abrechnung',
       s.number ? `Nr. ${s.number}` : 'Training',
-      `${printDateTime(s.createdAt)}${s.event ? `, ${s.event}` : ''}${s.cashExpected !== null ? `, Soll bar ${s.cashExpected.toFixed(2).replace('.', ',')}` : ''}${s.forced ? ', trotz offener Tische' : ''}`,
+      `${printDateTime(s.createdAt)}${s.event ? `, ${s.event}` : ''}${s.cashExpected !== null ? `, Soll bar ${formatAmount(s.cashExpected, currencyOf(data.currency))}` : ''}${s.forced ? ', trotz offener Tische' : ''}`,
     ]);
   }
   for (const [key, value] of Object.entries(data.bookings)) {

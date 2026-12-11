@@ -1,3 +1,5 @@
+import { formatMoney, type CurrencyDefinition } from '../../common/currency';
+import { type CountryVatRules } from '../../common/vat/country-vat-rules';
 import { PaymentMethod } from '../../database/entities/payment.entity';
 import {
   depositRateOf,
@@ -51,9 +53,13 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
  *   Trinkgeld einer angestellten Bedienung (TrinkgeldAN) bleibt aussen vor
  *   (`tip.toClub = false`). Steuerberater 2026-11-10, Fragen 3–5.
  * - Die Servicegebuehr des Shops ist eine eigene Leistung mit eigenem Satz
- *   (`serviceFee`, Standard 19 %); ein Rabatt mindert sie nicht.
+ *   (`serviceFee`, ohne gespeicherten Satz der Normalsatz des Landes, siehe
+ *   `serviceFeeOf`); ein Rabatt mindert sie nicht.
+ * - Laenderregeln (`rules`, Standard Deutschland): in der Schweiz ist Pfand
+ *   kein Entgelt und Trinkgeld steht dem Personal zu — beides bleibt
+ *   aussen vor (Design §4a). Positionen mit 0 % bekommen nie eine Zeile.
  * - Steuerbefreite Organisationen (Kleinunternehmer, viele Vereine) duerfen
- *   keine MwSt ausweisen. Wie bei `taxRatesFor` gilt nur ein ausdrueckliches
+ *   keine MwSt ausweisen. Wie bei `TaxRatesService.allowedFor` gilt nur ein ausdrueckliches
  *   `vatExempt: false` als steuerpflichtig.
  */
 export type ReceiptTaxItem = Pick<
@@ -100,6 +106,8 @@ export function buildReceiptTax(
   items: ReceiptTaxItem[],
   discountAmount: number | null | undefined,
   vatExempt: boolean | undefined,
+  /** Regeln des Landes der Organisation (`vatRulesFor(org.country)`). */
+  rules: CountryVatRules,
   /** Trinkgeld der Bestellung; `toClub` = TrinkgeldAG (Entgelt). */
   tip: { amount: number | null | undefined; toClub: boolean } | null = null,
   /** Servicegebuehr (Shop) mit eigenem Satz. */
@@ -116,7 +124,9 @@ export function buildReceiptTax(
     const rate = Number(item.taxRate) || 0;
     subtotal += gross;
     grossByRate.set(rate, (grossByRate.get(rate) ?? 0) + gross);
-    const deposit = (Number(item.depositAmount) || 0) * (item.quantity ?? 0);
+    const deposit = rules.pfandTaxable
+      ? (Number(item.depositAmount) || 0) * (item.quantity ?? 0)
+      : 0;
     if (deposit) {
       const depositRate = depositRateOf(item);
       depositByRate.set(
@@ -132,7 +142,7 @@ export function buildReceiptTax(
   // Trinkgeld an den Verein anteilig auf die Warensaetze (nach Rabatt).
   const tipByRateEuro = new Map<number, number>();
   const tipCents = Math.round((Number(tip?.amount) || 0) * 100);
-  if (tip?.toClub && tipCents > 0) {
+  if (rules.tipsTaxable && tip?.toClub && tipCents > 0) {
     const goodsCents = new Map<number, number>();
     for (const [rate, gross] of grossByRate) {
       goodsCents.set(rate, Math.round(gross * factor * 100));
@@ -218,18 +228,20 @@ export function cashReceivedMetadata(
  * `order.taxTotal` — dieselbe Rechnung wie auf dem Bon, damit Beleg und
  * gespeicherte Summe nicht auseinanderlaufen koennen: im Bruttopreis
  * enthaltene Steuer je Satz, Rabatt anteilig, Pfand mit dem Satz seiner
- * Pfandart (Bestand: 0 %), Servicegebuehr mit ihrem Satz, Trinkgeld
- * aussen vor, und 0 fuer jede Organisation, die nicht ausdruecklich
- * `vatExempt: false` hat.
+ * Pfandart (Bestand: 0 %; Schweiz: gar nicht), Servicegebuehr mit ihrem
+ * Satz, Trinkgeld aussen vor, und 0 fuer jede Organisation, die nicht
+ * ausdruecklich `vatExempt: false` hat.
  */
 export function orderTaxTotal(
   items: ReceiptTaxItem[],
   discountAmount: number | null | undefined,
   vatExempt: boolean | undefined,
+  /** Regeln des Landes der Organisation (`vatRulesFor(org.country)`). */
+  rules: CountryVatRules,
   serviceFee: ServiceFeeLine | null = null,
 ): number {
   return (
-    buildReceiptTax(items, discountAmount, vatExempt, null, serviceFee)
+    buildReceiptTax(items, discountAmount, vatExempt, rules, null, serviceFee)
       .tax_amount ?? 0
   );
 }
@@ -295,6 +307,7 @@ export function tokenCountLabel(count: number): string {
 export function receiptTokenBlock(
   tokens: ReceiptTokenLine[],
   vatExempt: boolean | undefined,
+  currency: CurrencyDefinition,
 ): {
   tokens?: {
     label: string;
@@ -309,7 +322,7 @@ export function receiptTokenBlock(
 } {
   const lines = tokens.filter((t) => Number(t.amount) > 0);
   if (lines.length === 0) return {};
-  const euro = (v: number) => `${Number(v).toFixed(2).replace('.', ',')} EUR`;
+  const euro = (v: number) => formatMoney(v, currency, 'ascii');
   const single = lines.some((t) => t.kind === 'single_purpose');
   const multi = lines.some((t) => t.kind !== 'single_purpose');
   const notes: string[] = [];

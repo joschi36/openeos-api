@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { PfandType } from '../../database/entities/pfand-type.entity';
 import { Event, EventStatus } from '../../database/entities/event.entity';
+import { orgCurrency } from '../../common/currency';
 import { Organization } from '../../database/entities/organization.entity';
 import { EventPhaseService } from '../events/event-phase.service';
 import {
@@ -29,6 +30,7 @@ import { TseSigningService } from '../tse/tse-signing.service';
 import type { TseReceiptView } from '../tse/tse-view';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { pfandVatRate } from '../../common/utils/pfand-policy';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { CreatePfandReturnDto } from './dto';
 import {
   pfandReturnTaxLines,
@@ -120,8 +122,9 @@ export class PfandReturnsService {
         name: type.name,
         unitAmount,
         quantity: line.quantity,
-        // Rueckgabe mindert das Entgelt zum Satz der Pfandart (Snapshot).
-        vatRate: pfandVatRate(type),
+        // Rueckgabe mindert das Entgelt zum Satz der Pfandart (Snapshot);
+        // in der Schweiz ist Pfand kein Entgelt (0).
+        vatRate: pfandVatRate(type, vatRulesFor(organization?.country)),
       });
       totalAmount += unitAmount * line.quantity;
     }
@@ -180,7 +183,7 @@ export class PfandReturnsService {
     );
 
     this.logger.log(
-      `Pfand return recorded: ${pfandReturn.id} (${totalAmount.toFixed(2)} €)`,
+      `Pfand return recorded: ${pfandReturn.id} (${totalAmount.toFixed(2)} ${orgCurrency(organization).code})`,
     );
 
     // Open the cash drawer to hand out the deposit, if one is configured.

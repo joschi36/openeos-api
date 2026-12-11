@@ -159,11 +159,12 @@ export class PurchaseMasterDataDto {
 
   @ApiPropertyOptional({
     example: 'DE123456789',
-    description: 'USt-IdNr. (DE + 9 Ziffern). Leerer Text löscht sie.',
+    description:
+      'USt-IdNr. (DE + 9 Ziffern); Organisationen in der Schweiz: MWST-Nummer `CHE-123.456.789 MWST` (auch `TVA`/`IVA`), gespeichert in dieser Form. Leerer Text löscht sie.',
   })
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @MaxLength(30)
   vatId?: string;
 
   @ApiPropertyOptional({

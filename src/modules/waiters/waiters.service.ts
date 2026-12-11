@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { orgCurrency } from '../../common/currency';
 import {
   AdminAction,
   AdminAuditLog,
@@ -676,8 +677,15 @@ export class WaitersService {
       meta,
       { export: true },
     );
+    const organization = await this.dataSource
+      .getRepository(Organization)
+      .findOne({
+        where: { id: organizationId },
+        select: { id: true, settings: true },
+      });
     return {
       exportedAt: new Date(),
+      currency: orgCurrency(organization).code,
       waiter: {
         id: view.id,
         name: view.name,

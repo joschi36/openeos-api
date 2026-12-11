@@ -4,6 +4,7 @@ import {
   type ReceiptTaxLine,
 } from '../print-jobs/receipt-tax.util';
 import { headerBlocks, tseBlocks, type ReceiptBlock } from './receipt-blocks';
+import { currencyOf } from '../../common/currency';
 import { euro, ratePercent, type ReceiptDocument } from './receipt-document';
 
 /**
@@ -97,6 +98,8 @@ export interface HospitalitySnapshot {
   taxLines: ReceiptTaxLine[];
   /** Rechnungsbetrag brutto (mit Trinkgeld, wie GESAMT auf dem Bon). */
   total: number;
+  /** ISO-Code der Waehrung (fehlt bei aelteren Belegen: EUR). */
+  currency?: string;
   /** Trinkgeld (Teil von `total`, eigene Zeile). */
   tip: number;
   paymentLabels: string[];
@@ -161,6 +164,7 @@ export function hospitalitySnapshot(input: {
       ? []
       : [...byRate.values()].sort((a, b) => b.rate - a.rate),
     total: round2(docs.reduce((s, d) => s + d.total, 0)),
+    currency: docs[0]?.currency ?? 'EUR',
     tip: round2(docs.reduce((s, d) => s + (d.tip ?? 0), 0)),
     paymentLabels: labels,
     paymentReferences: references,
@@ -291,28 +295,38 @@ export function hospitalityBlocks(
       type: 'item',
       qty: `${item.quantity}x`,
       name: item.name,
-      amount: euro(item.total),
+      amount: euro(item.total, s.currency),
     });
   }
   if (s.pfand)
-    out.push({ type: 'item', qty: '', name: 'Pfand', amount: euro(s.pfand) });
+    out.push({
+      type: 'item',
+      qty: '',
+      name: 'Pfand',
+      amount: euro(s.pfand, s.currency),
+    });
   if (s.discount)
     out.push({
       type: 'item',
       qty: '',
       name: 'Rabatt',
-      amount: euro(-s.discount),
+      amount: euro(-s.discount, s.currency),
     });
   // Trinkgeld als eigene Zeile (BMF 19.11.2025 Rn. 8); es steckt im
   // Rechnungsbetrag, an den Verein auch in der Umsatzsteuer (wie der Bon).
   if (s.tip > 0)
-    out.push({ type: 'item', qty: '', name: 'Trinkgeld', amount: euro(s.tip) });
+    out.push({
+      type: 'item',
+      qty: '',
+      name: 'Trinkgeld',
+      amount: euro(s.tip, s.currency),
+    });
   out.push({ type: 'rule', double: true });
   if (s.vatExempt || s.taxLines.length === 0) {
     out.push({
       type: 'row',
       label: 'Rechnungsbetrag',
-      value: euro(s.total),
+      value: euro(s.total, s.currency),
       bold: true,
     });
     if (s.vatExempt) out.push({ type: 'note', text: VAT_EXEMPT_NOTE });
@@ -321,12 +335,12 @@ export function hospitalityBlocks(
       out.push({
         type: 'row',
         label: `Netto ${ratePercent(line.rate)}`,
-        value: euro(line.net),
+        value: euro(line.net, s.currency),
       });
       out.push({
         type: 'row',
         label: `USt ${ratePercent(line.rate)}`,
-        value: euro(line.tax),
+        value: euro(line.tax, s.currency),
       });
     }
     const net = round2(s.taxLines.reduce((a, l) => a + l.net, 0));
@@ -337,22 +351,25 @@ export function hospitalityBlocks(
       out.push({
         type: 'row',
         label: 'Ohne Umsatzsteuer',
-        value: euro(untaxed),
+        value: euro(untaxed, s.currency),
       });
     out.push({
       type: 'row',
       label: 'Summe netto',
-      value: euro(round2(net + Math.max(untaxed, 0))),
+      value: euro(round2(net + Math.max(untaxed, 0)), s.currency),
     });
     out.push({
       type: 'row',
       label: 'Summe USt',
-      value: euro(round2(s.taxLines.reduce((a, l) => a + l.tax, 0))),
+      value: euro(
+        round2(s.taxLines.reduce((a, l) => a + l.tax, 0)),
+        s.currency,
+      ),
     });
     out.push({
       type: 'row',
       label: 'Rechnungsbetrag brutto',
-      value: euro(s.total),
+      value: euro(s.total, s.currency),
       bold: true,
     });
   }
@@ -387,7 +404,7 @@ export function hospitalityBlocks(
   out.push({
     type: 'row',
     label: 'Höhe der Aufwendungen',
-    value: euro(s.total),
+    value: euro(s.total, s.currency),
   });
   out.push({ type: 'fill', label: 'Anlass der Bewirtung', lines: 2 });
   out.push({ type: 'fill', label: 'Bewirtete Personen (Namen)', lines: 4 });
@@ -404,8 +421,14 @@ export function hospitalityBlocks(
  * Text fuer den Bondrucker: Umlaute und Sonderzeichen wie in den
  * uebrigen mitgelieferten Vorlagen (ASCII, „EUR“ statt €).
  */
-export function printableText(text: string): string {
-  return text
+export function printableText(text: string, currencyCode?: string): string {
+  const currency = currencyOf(currencyCode);
+  const symbol = currency.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ascii =
+    currency.symbol === currency.ascii
+      ? text
+      : text.replace(new RegExp(`\\s?${symbol}`, 'g'), ` ${currency.ascii}`);
+  return ascii
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
@@ -421,7 +444,10 @@ export function printableText(text: string): string {
 }
 
 /** Bausteine fuer den Druckauftrag (ASCII). */
-export function printableBlocks(blocks: ReceiptBlock[]): ReceiptBlock[] {
+export function printableBlocks(
+  blocks: ReceiptBlock[],
+  currencyCode?: string,
+): ReceiptBlock[] {
   return blocks.map((b) => {
     const copy: Record<string, unknown> = { ...b };
     for (const key of [
@@ -437,7 +463,7 @@ export function printableBlocks(blocks: ReceiptBlock[]): ReceiptBlock[] {
         typeof copy[key] === 'string' &&
         !(b.type === 'qr' && key === 'value')
       ) {
-        copy[key] = printableText(copy[key]);
+        copy[key] = printableText(copy[key], currencyCode);
       }
     }
     return copy as ReceiptBlock;

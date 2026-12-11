@@ -8,6 +8,7 @@ import type {
   Product,
   Refund,
 } from '../../database/entities';
+import { currencyOf } from '../../common/currency';
 import {
   WEBHOOK_API_VERSION,
   type WebhookEventType,
@@ -23,7 +24,7 @@ import {
  *   hat (`guest`);
  * - in der Betriebsart „Nur Bons“ (`orders_only`) keine Betraege
  *   (`amounts: null`, Positionen ohne Preise) — wie Berichte und MCP.
- * Geld als Zahl in EUR mit zwei Nachkommastellen, Zeiten ISO-8601.
+ * Geld als Zahl in der Waehrung der Organisation (`currency`) mit zwei Nachkommastellen, Zeiten ISO-8601.
  */
 
 export interface PayloadOptions {
@@ -31,6 +32,8 @@ export interface PayloadOptions {
   ordersOnly: boolean;
   /** Gaesteangaben mitsenden. */
   includeGuestData: boolean;
+  /** ISO-Code der Waehrung der Organisation (Standard EUR). */
+  currency?: string;
 }
 
 const money = (value: unknown): number => {
@@ -56,7 +59,7 @@ export function orderData(
     fulfillmentType: order.fulfillmentType ?? null,
     tableNumber: order.tableNumber ?? null,
     isTest: order.isTest,
-    currency: 'EUR',
+    currency: currencyOf(options.currency).code,
     createdAt: iso(order.createdAt),
     completedAt: iso(order.completedAt),
     cancelledAt: iso(order.cancelledAt),

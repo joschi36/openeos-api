@@ -2,7 +2,13 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { validateExtraction } from './menu-extraction.schema';
 import { mapExtraction } from './menu-suggestion.mapper';
-import { taxRatesFor } from '../../../common/constants/tax-rates';
+import { seededTaxRatesService } from '../../tax-rates/testing/seeded-tax-rates';
+
+const allowed = (country: string) =>
+  seededTaxRatesService().allowedFor(
+    { country, settings: { vatExempt: false } },
+    new Date('2026-12-03T12:00:00Z'),
+  );
 
 const FIXTURES = join(__dirname, '../../../../test/fixtures/menu');
 
@@ -119,7 +125,7 @@ describe('mapExtraction (golden)', () => {
     });
   });
 
-  it('maps the German rate suggestion onto the rates of the country (NL)', () => {
+  it('maps the German rate suggestion onto the rates of the country (NL)', async () => {
     const extraction = validateExtraction({
       categories: [{ name: 'Essen', position: 1 }],
       products: [
@@ -152,7 +158,7 @@ describe('mapExtraction (golden)', () => {
       existingCategories: [],
       existingProducts: [],
       vatExempt: false,
-      taxRates: taxRatesFor('NL', false),
+      taxRates: await allowed('NL'),
     });
     expect(nl.products.map((p) => p.taxRate)).toEqual([21, 9, 0]);
     expect(nl.warnings.join(' ')).toContain('Sätze deines Landes');
@@ -162,7 +168,7 @@ describe('mapExtraction (golden)', () => {
       existingCategories: [],
       existingProducts: [],
       vatExempt: false,
-      taxRates: taxRatesFor('DE', false),
+      taxRates: await allowed('DE'),
     });
     expect(de.products.map((p) => p.taxRate)).toEqual([19, 7, 0]);
     expect(de.warnings.join(' ')).not.toContain('Sätze deines Landes');

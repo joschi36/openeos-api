@@ -43,6 +43,7 @@ import {
   PaymentTransactionStatus,
 } from '../../database/entities/payment.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { orgCurrency } from '../../common/currency';
 import { withoutForeignEvent } from '../../common/utils/organization-references';
 import { EventPhaseService } from '../events/event-phase.service';
 import { GatewayService } from '../gateway/gateway.service';
@@ -58,6 +59,7 @@ import {
 import { SumUpService } from '../sumup/sumup.service';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { orderTaxTotal } from '../print-jobs/receipt-tax.util';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { saveOrderWithNumbers } from '../orders/order-numbering';
 import { assertLegalInfoComplete } from '../organizations/legal/legal-settings.util';
 import { TseSigningService } from '../tse/tse-signing.service';
@@ -518,12 +520,14 @@ export class OnlineOrdersService {
     // Enthaltene Steuer wie an der Kasse und auf dem Bon.
     const organization = await this.organizationRepository.findOne({
       where: { id: session.organizationId },
-      select: ['id', 'settings'],
+      select: ['id', 'settings', 'country'],
     });
     order.taxTotal = orderTaxTotal(
       createdItems,
       0,
       organization?.settings?.vatExempt,
+      vatRulesFor(organization?.country),
+      null,
     );
     await this.orderRepository.save(order);
 
@@ -667,7 +671,7 @@ export class OnlineOrdersService {
         const checkout = await this.sumUpService.createOnlineCheckout(
           session.organizationId,
           Number(order.total),
-          'EUR',
+          orgCurrency(organization).code,
           description,
           {
             redirectUrl: returnUrl,
@@ -866,6 +870,12 @@ export class OnlineOrdersService {
       const expectedReference = (
         payment.metadata as { checkoutReference?: string } | null
       )?.checkoutReference;
+      const currency = orgCurrency(
+        await this.organizationRepository.findOne({
+          where: { id: organizationId },
+          select: ['id', 'settings'],
+        }),
+      );
       const mismatch =
         checkout.id !== checkoutId
           ? 'checkout id'
@@ -873,7 +883,7 @@ export class OnlineOrdersService {
               Math.round(checkout.amount * 100) !==
                 Math.round(Number(payment.amount) * 100)
             ? 'amount'
-            : checkout.currency && checkout.currency !== 'EUR'
+            : checkout.currency && checkout.currency !== currency.code
               ? 'currency'
               : expectedReference &&
                   checkout.checkoutReference &&

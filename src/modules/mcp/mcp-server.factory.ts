@@ -1,28 +1,52 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Repository } from 'typeorm';
 
 import { appVersion } from '../../common/constants/app-version';
+import { CURRENCIES, orgCurrency } from '../../common/currency';
 import type { AppRequest } from '../../common/types/request.types';
-import type { User } from '../../database/entities';
+import { vatRulesFor } from '../../common/vat/country-vat-rules';
+import { Organization, type User } from '../../database/entities';
 import {
   AgentToolError,
   AgentToolsRegistry,
   type AgentTool,
   type AgentToolContext,
 } from '../agent-tools';
-import { MCP_DOCS } from './mcp-docs';
+import { mcpDocsFor, type McpOrgContext } from './mcp-docs';
 import { registerPrompts } from './mcp-prompts';
 import { MCP_SERVER_NAME } from './mcp.constants';
 
-const INSTRUCTIONS = [
-  'OpenEOS is a point-of-sale system for clubs, festivals and events in Germany.',
-  'All tools act for exactly one organization — the one the API token belongs to; ids in inputs must belong to it.',
-  'Tools you cannot see are not allowed for this token. Writing tools take `confirm`: call them with confirm=false first to get a preview, show it to the user, then call again with confirm=true.',
-  'Agents only administer: no cashier functions, no refunds, no members, no deletion, no event activation or billing — those stay in the web app.',
-  'Money is EUR as decimal numbers, dates ISO-8601. Keep answers short; talk to users in German (du-form).',
-  'Resources openeos://docs/<slug> hold documentation excerpts (produkte, veranstaltungen, tische, drucker, schichten).',
-].join(' ');
+/**
+ * Anweisungen an das Modell, je Organisation: Waehrung und die
+ * Schweizer Pfandregel. Fuer EUR-
+ * Organisationen derselbe Text wie vor der Einfuehrung von CHF.
+ */
+export function mcpInstructions(
+  org: McpOrgContext = { currency: CURRENCIES.EUR, pfandTaxable: true },
+): string {
+  const { currency } = org;
+  const euro = currency.code === 'EUR';
+  return [
+    euro
+      ? 'OpenEOS is a point-of-sale system for clubs, festivals and events in Germany.'
+      : 'OpenEOS is a point-of-sale system for clubs, festivals and events in Germany and Switzerland.',
+    'All tools act for exactly one organization — the one the API token belongs to; ids in inputs must belong to it.',
+    'Tools you cannot see are not allowed for this token. Writing tools take `confirm`: call them with confirm=false first to get a preview, show it to the user, then call again with confirm=true.',
+    'Agents only administer: no cashier functions, no refunds, no members, no deletion, no event activation or billing — those stay in the web app.',
+    euro
+      ? 'Money is EUR as decimal numbers, dates ISO-8601. Keep answers short; talk to users in German (du-form).'
+      : `Money is ${currency.code} as decimal numbers. Dates ISO-8601. Keep answers short; talk to users in German (du-form).`,
+    ...(org.pfandTaxable
+      ? []
+      : [
+          'Swiss VAT (MWST): Pfand is not consideration — Pfand types have no VAT rate (omit vatRate); tips are not taxable.',
+        ]),
+    'Resources openeos://docs/<slug> hold documentation excerpts (produkte, veranstaltungen, tische, drucker, schichten).',
+  ].join(' ');
+}
 
 /**
  * Baut je Anfrage einen frischen `McpServer` — zustandslos, damit zwei
@@ -33,7 +57,11 @@ const INSTRUCTIONS = [
 export class McpServerFactory {
   private readonly logger = new Logger('Mcp');
 
-  constructor(private readonly registry: AgentToolsRegistry) {}
+  constructor(
+    private readonly registry: AgentToolsRegistry,
+    @InjectRepository(Organization)
+    private readonly organizations: Repository<Organization>,
+  ) {}
 
   /** Wer ruft — aus den Feldern, die der McpAuthGuard gesetzt hat. */
   contextFrom(request: AppRequest): AgentToolContext {
@@ -51,11 +79,35 @@ export class McpServerFactory {
     };
   }
 
-  create(ctx: AgentToolContext): McpServer {
+  /**
+   * Waehrung und Laenderregeln der Organisation des Tokens. Ohne
+   * Organisation (oder bei einem Lesefehler) EUR/deutsch — die Werkzeuge
+   * pruefen ohnehin selbst.
+   */
+  async orgContext(organizationId: string): Promise<McpOrgContext> {
+    try {
+      const organization = await this.organizations.findOne({
+        where: { id: organizationId },
+        select: { id: true, country: true, settings: true },
+      });
+      return {
+        currency: orgCurrency(organization),
+        pfandTaxable: vatRulesFor(organization?.country).pfandTaxable,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Organization for MCP instructions not readable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { currency: CURRENCIES.EUR, pfandTaxable: true };
+    }
+  }
+
+  async create(ctx: AgentToolContext): Promise<McpServer> {
+    const org = await this.orgContext(ctx.organizationId);
     /* Dieselbe Version wie /health (Build-Nummer), nicht package.json. */
     const server = new McpServer(
       { name: MCP_SERVER_NAME, version: appVersion() },
-      { instructions: INSTRUCTIONS },
+      { instructions: mcpInstructions(org) },
     );
 
     for (const tool of this.registry.list(ctx.apiToken.scopes)) {
@@ -75,7 +127,7 @@ export class McpServerFactory {
       );
     }
 
-    for (const doc of MCP_DOCS) {
+    for (const doc of mcpDocsFor(org)) {
       server.registerResource(
         `docs-${doc.slug}`,
         `openeos://docs/${doc.slug}`,
@@ -92,7 +144,7 @@ export class McpServerFactory {
       );
     }
 
-    registerPrompts(server);
+    registerPrompts(server, org.currency);
     return server;
   }
 

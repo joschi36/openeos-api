@@ -21,7 +21,11 @@ import {
   UserOrganization,
 } from '../../database/entities/user-organization.entity';
 import { CreateTokenTypeDto, UpdateTokenTypeDto } from './dto';
-import { isTokensAllowed, singlePurposeProblem } from './token-rules';
+import {
+  defaultTokenKind,
+  isTokensAllowed,
+  singlePurposeProblem,
+} from './token-rules';
 
 /** Markentyp mit dem Hinweis, ob er schon gebucht wurde. */
 export type TokenTypeView = TokenType & { inUse?: boolean };
@@ -104,7 +108,8 @@ export class TokenTypesService {
     const values = await this.validated(organizationId, {
       name: dto.name.trim(),
       value: dto.value,
-      kind: dto.kind ?? 'multi_purpose',
+      // Ohne Angabe: Standard des Landes (DE Mehrzweck-, CH Wertgutschein).
+      kind: dto.kind,
       vatRate: dto.vatRate ?? null,
       eventId: dto.eventId ?? null,
       allowedCategoryIds: dto.allowedCategoryIds ?? [],
@@ -232,14 +237,15 @@ export class TokenTypesService {
 
   /**
    * Prueft Veranstaltung, Artikelauswahl und Einzweckgutschein; liefert die
-   * zu speichernden Werte (Mehrzweck ohne Satz).
+   * zu speichernden Werte (Mehrzweck ohne Satz). Ohne Art gilt der
+   * Standard des Landes der Organisation.
    */
   private async validated(
     organizationId: string,
     input: {
       name: string;
       value: number;
-      kind: TokenType['kind'];
+      kind: TokenType['kind'] | undefined;
       vatRate: number | null;
       eventId: string | null;
       allowedCategoryIds: string[];
@@ -254,6 +260,11 @@ export class TokenTypesService {
     allowedCategoryIds: string[];
     allowedProductIds: string[];
   }> {
+    const organization = await this.manager.findOne(Organization, {
+      where: { id: organizationId },
+      select: { id: true, settings: true, country: true },
+    });
+    const kind = input.kind ?? defaultTokenKind();
     const categories = [...new Set(input.allowedCategoryIds)];
     const products = [...new Set(input.allowedProductIds)];
     if (input.eventId) {
@@ -313,15 +324,12 @@ export class TokenTypesService {
       }
       restrictedRates = foundProducts.map((p) => Number(p.taxRate));
     }
-    if (input.kind === 'single_purpose') {
-      const organization = await this.manager.findOne(Organization, {
-        where: { id: organizationId },
-        select: { id: true, settings: true },
-      });
+    if (kind === 'single_purpose') {
       const problem = singlePurposeProblem({
         vatRate: input.vatRate,
         vatExempt: organization?.settings?.vatExempt,
         restrictedRates,
+        country: organization?.country,
       });
       if (problem) {
         throw new BadRequestException({
@@ -335,8 +343,8 @@ export class TokenTypesService {
     return {
       name: input.name,
       value: Math.round(Number(input.value) * 100) / 100,
-      kind: input.kind,
-      vatRate: input.kind === 'single_purpose' ? Number(input.vatRate) : null,
+      kind,
+      vatRate: kind === 'single_purpose' ? Number(input.vatRate) : null,
       eventId: input.eventId,
       allowedCategoryIds: categories,
       allowedProductIds: products,

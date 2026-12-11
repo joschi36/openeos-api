@@ -148,6 +148,39 @@ describe('OrganizationViewService', () => {
   });
 });
 
+describe('OrganizationViewService currency', () => {
+  it('adds the resolved currency definition of a CHF org', async () => {
+    const org = germanWithTse();
+    (org.settings as { currency?: string }).currency = 'CHF';
+    const view = await new OrganizationViewService().view(org);
+    expect(view.currency.code).toBe('CHF');
+    expect(view.currency.roundingStep).toBe(0.05);
+    const derived = await new OrganizationViewService().derived(org);
+    expect(derived.currency.code).toBe('CHF');
+  });
+
+  it('falls back to EUR without a stored currency', async () => {
+    const org = germanWithTse();
+    delete (org.settings as { currency?: string }).currency;
+    const view = await new OrganizationViewService().view(org);
+    expect(view.currency.code).toBe('EUR');
+  });
+});
+
+describe('OrganizationViewService tax rates', () => {
+  it('derived() adds taxRates from the service, view() stays without', async () => {
+    const options = [{ rate: 19, labelKey: 'standard' }];
+    const allowedFor = jest.fn(() => Promise.resolve(options));
+    const service = new OrganizationViewService(undefined, undefined, {
+      allowedFor,
+    } as never);
+    const org = germanWithTse();
+    expect((await service.derived(org)).taxRates).toEqual(options);
+    expect(allowedFor).toHaveBeenCalledWith(org);
+    expect(await service.view(org)).not.toHaveProperty('taxRates');
+  });
+});
+
 describe('tseSummaryOf', () => {
   it('is only active with the integration switched on', () => {
     const off = {

@@ -123,6 +123,9 @@ describe('EventsShopPublicController.getShop — legal information', () => {
 
     const { data } = await controller.getShop(event.id);
 
+    expect(data.currency).toBe('EUR');
+    expect(data.currencyDefinition.code).toBe('EUR');
+
     expect(data.legal).toEqual({
       organizationName: 'TSV Musterstadt',
       imprintUrl: 'https://tsv.example/impressum',
@@ -140,5 +143,72 @@ describe('EventsShopPublicController.getShop — legal information', () => {
       },
     });
     expect(JSON.stringify(data)).not.toContain('sup_sk_live_secret');
+  });
+});
+
+describe('EventsShopPublicController.getShop — currency', () => {
+  it('sends the currency definition next to the code', async () => {
+    const event = {
+      id: '2ef07d24-536b-4209-9248-afa3e260e934',
+      organizationId: 'org-1',
+      name: 'Fest',
+      status: 'active',
+      startDate: new Date('2026-10-24T08:00:00Z'),
+      endDate: new Date('2026-10-24T20:00:00Z'),
+      settings: { shop: { enabled: true } },
+    };
+    const organization = { name: 'Verein', settings: { currency: 'CHF' } };
+    const controller = new EventsShopPublicController(
+      { findOne: () => Promise.resolve(event) } as never,
+      { findOne: () => Promise.resolve(organization) } as never,
+      undefined as never,
+      undefined as never,
+      { platformLegal: {} } as never,
+    );
+    const { data } = await controller.getShop(event.id);
+    expect(data.currency).toBe('CHF');
+    expect(data.currencyDefinition.short).toBe('Fr.');
+  });
+});
+
+describe('EventsShopPublicController.getShop — organization country', () => {
+  async function shopOf(country: string | null | undefined) {
+    const event = {
+      id: '2ef07d24-536b-4209-9248-afa3e260e934',
+      organizationId: 'org-1',
+      name: 'Fest',
+      status: 'active',
+      startDate: new Date('2026-10-24T08:00:00Z'),
+      endDate: new Date('2026-10-24T20:00:00Z'),
+      settings: { shop: { enabled: true } },
+    };
+    const organization = {
+      name: 'Verein',
+      country,
+      settings: { currency: country === 'CH' ? 'CHF' : 'EUR' },
+    };
+    const controller = new EventsShopPublicController(
+      { findOne: () => Promise.resolve(event) } as never,
+      { findOne: () => Promise.resolve(organization) } as never,
+      undefined as never,
+      undefined as never,
+      { platformLegal: {} } as never,
+    );
+    return (await controller.getShop(event.id)).data;
+  }
+
+  it('sends the country of a Swiss organization (TWINT badge)', async () => {
+    expect((await shopOf('CH')).organizationCountry).toBe('CH');
+  });
+
+  it('sends DE for a German organization, upper case', async () => {
+    expect((await shopOf('DE')).organizationCountry).toBe('DE');
+    expect((await shopOf('de')).organizationCountry).toBe('DE');
+  });
+
+  it('sends null when the organization has no country', async () => {
+    expect((await shopOf(null)).organizationCountry).toBeNull();
+    expect((await shopOf(undefined)).organizationCountry).toBeNull();
+    expect((await shopOf('')).organizationCountry).toBeNull();
   });
 });

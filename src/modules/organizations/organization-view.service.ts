@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 
+import { orgCurrency, type CurrencyDefinition } from '../../common/currency';
 import {
   operatingModeView,
   type OperatingModeOrg,
@@ -10,6 +11,10 @@ import {
   type OrganizationClosure,
 } from '../../common/organization-closure/organization-closure.service';
 import type { Organization } from '../../database/entities/organization.entity';
+import {
+  TaxRatesService,
+  type TaxRateOption,
+} from '../tax-rates/tax-rates.service';
 import { TseStatusService, type TseSummary } from '../tse/tse-status.service';
 import { withoutHiddenOrganizationFields } from './organization-hidden-fields';
 
@@ -28,6 +33,8 @@ export type OrganizationLike = OperatingModeOrg &
 export type OrganizationView<T extends OrganizationLike = Organization> = T &
   OperatingModeView & {
     tse: TseSummary | null;
+    /** Aufgeloeste Waehrungsdefinition (Code, Symbol, Format, Rundung). */
+    currency: CurrencyDefinition;
     /**
      * Nur bei geloeschten Organisationen: bis zur endgueltigen Loeschung
      * nur noch lesend nutzbar (AGB 10.4), sonst `null`.
@@ -52,6 +59,8 @@ export class OrganizationViewService {
     private readonly tseStatus?: TseStatusService,
     @Optional()
     private readonly closures?: OrganizationClosureService,
+    @Optional()
+    private readonly taxRates?: TaxRatesService,
   ) {}
 
   async view<T extends OrganizationLike>(
@@ -63,15 +72,21 @@ export class OrganizationViewService {
 
   /**
    * Nur die abgeleiteten Felder — fuer Antworten, die bewusst eine
-   * Teilmenge der Organisation zeigen (`GET /device-api/organization`).
+   * Teilmenge der Organisation zeigen (`GET /device-api/organization`),
+   * zusaetzlich mit den heute waehlbaren Steuersaetzen (`taxRates`).
    */
   async derived(
     organization: OrganizationLike,
-  ): Promise<OperatingModeView & { tse: TseSummary | null }> {
+  ): Promise<DerivedFields & { taxRates: TaxRateOption[] }> {
     const summaries = this.tseStatus
       ? await this.tseStatus.summaries([organization])
       : new Map<string, TseSummary>();
-    return derivedFields(organization, summaries.get(organization.id) ?? null);
+    return {
+      ...derivedFields(organization, summaries.get(organization.id) ?? null),
+      taxRates: this.taxRates
+        ? await this.taxRates.allowedFor(organization)
+        : [],
+    };
   }
 
   async views<T extends OrganizationLike>(
@@ -157,11 +172,20 @@ export class OrganizationViewService {
   }
 }
 
+type DerivedFields = OperatingModeView & {
+  tse: TseSummary | null;
+  currency: CurrencyDefinition;
+};
+
 function derivedFields(
   organization: OrganizationLike,
   tse: TseSummary | null,
-): OperatingModeView & { tse: TseSummary | null } {
-  return { ...operatingModeView(organization), tse };
+): DerivedFields {
+  return {
+    ...operatingModeView(organization),
+    tse,
+    currency: orgCurrency(organization),
+  };
 }
 
 /** Rein: Organisation plus abgeleitete Felder, ohne die verborgenen. */

@@ -116,7 +116,7 @@ export function amountBlocks(doc: ReceiptDocument): ReceiptBlock[] {
       type: 'item',
       qty: `${item.quantity}x`,
       name: item.name,
-      amount: euro(item.total),
+      amount: euro(item.total, doc.currency),
     });
   }
   out.push({ type: 'rule', double: true });
@@ -124,33 +124,45 @@ export function amountBlocks(doc: ReceiptDocument): ReceiptBlock[] {
     out.push({
       type: 'row',
       label: 'Zwischensumme',
-      value: euro(doc.subtotal),
+      value: euro(doc.subtotal, doc.currency),
     });
   if (doc.discount)
-    out.push({ type: 'row', label: 'Rabatt', value: euro(-doc.discount) });
+    out.push({
+      type: 'row',
+      label: 'Rabatt',
+      value: euro(-doc.discount, doc.currency),
+    });
   if (doc.pfand)
-    out.push({ type: 'row', label: 'Pfand', value: euro(doc.pfand) });
+    out.push({
+      type: 'row',
+      label: 'Pfand',
+      value: euro(doc.pfand, doc.currency),
+    });
   if (doc.serviceFee)
     out.push({
       type: 'row',
       label: 'Servicegebühr',
-      value: euro(doc.serviceFee),
+      value: euro(doc.serviceFee, doc.currency),
     });
   if (doc.tip)
-    out.push({ type: 'row', label: 'Trinkgeld', value: euro(doc.tip) });
+    out.push({
+      type: 'row',
+      label: 'Trinkgeld',
+      value: euro(doc.tip, doc.currency),
+    });
   if (doc.vatExemptNotice)
     out.push({ type: 'center', text: doc.vatExemptNotice });
   for (const line of doc.taxLines) {
     out.push({
       type: 'row',
       label: `enth. MwSt ${ratePercent(line.rate)}`,
-      value: euro(line.tax),
+      value: euro(line.tax, doc.currency),
     });
   }
   out.push({
     type: 'row',
     label: 'GESAMT',
-    value: euro(doc.total),
+    value: euro(doc.total, doc.currency),
     bold: true,
   });
   return out;
@@ -162,7 +174,11 @@ export function paymentBlocks(doc: ReceiptDocument): ReceiptBlock[] {
     out.push({ type: 'rule' });
     out.push({ type: 'text', text: 'Bezahlt mit Wertmarken:' });
     for (const t of doc.tokens) {
-      out.push({ type: 'row', label: t.label, value: euro(t.amount) });
+      out.push({
+        type: 'row',
+        label: t.label,
+        value: euro(t.amount, doc.currency),
+      });
     }
     if (doc.tokenNote) out.push({ type: 'note', text: doc.tokenNote });
   }
@@ -173,13 +189,13 @@ export function paymentBlocks(doc: ReceiptDocument): ReceiptBlock[] {
       out.push({
         type: 'row',
         label: 'Bezahlt',
-        value: euro(doc.payment.paidAmount),
+        value: euro(doc.payment.paidAmount, doc.currency),
       });
     if (doc.payment.change)
       out.push({
         type: 'row',
         label: 'Rückgeld',
-        value: euro(doc.payment.change),
+        value: euro(doc.payment.change, doc.currency),
       });
     if (isTestPaymentMethod(doc.payment.method))
       out.push({

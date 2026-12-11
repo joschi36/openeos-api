@@ -38,6 +38,7 @@ describe('EventBillingService – Veranstaltungstage', () => {
 
   function setup(
     options: {
+      organization?: Organization;
       event?: Partial<Event>;
       businessDayStartHour?: number;
       billedBefore?: boolean;
@@ -68,7 +69,9 @@ describe('EventBillingService – Veranstaltungstage', () => {
       createQueryBuilder: () => queryBuilder,
     };
     const organizationRepository = {
-      findOne: jest.fn().mockResolvedValue(organization),
+      findOne: jest
+        .fn()
+        .mockResolvedValue(options.organization ?? organization),
       save: jest.fn((o: Organization) => Promise.resolve(o)),
     };
     const config: Record<string, unknown> = {
@@ -205,6 +208,20 @@ describe('EventBillingService – Veranstaltungstage', () => {
     expect(params.metadata.days).toBe('1');
     expect(params.productDescription).toBe('1 Veranstaltungstag (6 bis 6 Uhr)');
     expect(params.amountInCents).toBe(2500);
+  });
+
+  it('berechnet die Freischaltung in EUR, auch bei CHF-Organisation', async () => {
+    const { service, stripeService } = setup({
+      organization: {
+        ...organization,
+        settings: { timezone: 'Europe/Berlin', currency: 'CHF' },
+      } as unknown as Organization,
+    });
+    await service.createStripeCheckout('org-1', 'event-1', user);
+    expect(
+      argOf<{ currency: string }>(stripeService.createCheckoutSession, 0)
+        .currency,
+    ).toBe('EUR');
   });
 
   it('uebernimmt beim Verbuchen die Tage der Stripe-Sitzung', async () => {

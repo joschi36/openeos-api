@@ -1,6 +1,7 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
   ForbiddenException,
   Logger,
   Inject,
@@ -12,6 +13,7 @@ import {
   type OrganizationClosure,
 } from '../../common/organization-closure/organization-closure.service';
 import { InjectRepository } from '@nestjs/typeorm';
+import { CURRENCIES } from '../../common/currency';
 import { Repository, In, MoreThanOrEqual } from 'typeorm';
 import {
   Organization,
@@ -259,6 +261,51 @@ export class AdminService {
       ipAddress,
       userAgent,
     );
+
+    return org;
+  }
+
+  /**
+   * Waehrung setzen, auch abweichend vom Land (Super-Admin, mit Grund).
+   * `settings.currencyOverride` merkt sich das, damit die Pruefung gegen das
+   * Land fuer den Verein danach entfaellt.
+   */
+  async setOrganizationCurrency(
+    orgId: string,
+    dto: { currency: string; reason: string },
+    adminUserId: string,
+    ipAddress: string,
+    userAgent?: string,
+  ): Promise<Organization> {
+    if (!Object.prototype.hasOwnProperty.call(CURRENCIES, dto.currency)) {
+      throw new BadRequestException({
+        code: ErrorCodes.VALIDATION_ERROR,
+        reason: ErrorReasons.ORGANIZATION_SETTINGS_INVALID,
+        message: 'Bitte wähle eine unterstützte Währung.',
+        params: { key: 'currency' },
+      });
+    }
+    const org = await this.getOrganization(orgId);
+    const before = { currency: org.settings?.currency ?? 'EUR' };
+    org.settings = {
+      ...org.settings,
+      currency: dto.currency,
+      currencyOverride: true,
+    };
+    await this.organizationRepository.save(org);
+
+    await this.createAuditLog(
+      adminUserId,
+      orgId,
+      AdminAction.ORGANIZATION_CURRENCY_OVERRIDE,
+      'organization',
+      orgId,
+      { before, after: { currency: dto.currency } },
+      ipAddress,
+      userAgent,
+      dto.reason,
+    );
+    this.gatewayService.notifyOrganizationSettingsUpdated(orgId);
 
     return org;
   }

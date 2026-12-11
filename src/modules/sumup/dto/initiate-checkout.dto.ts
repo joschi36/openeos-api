@@ -1,5 +1,11 @@
-import { IsNumber, IsString, IsPositive, MaxLength } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import {
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsPositive,
+  MaxLength,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class InitiateCheckoutDto {
   @ApiProperty({ example: 12.5, description: 'Payment amount' })
@@ -7,8 +13,18 @@ export class InitiateCheckoutDto {
   @IsPositive()
   amount: number;
 
-  @ApiProperty({ example: 'EUR', description: 'Currency code (ISO 4217)' })
+  /**
+   * @deprecated Wird angenommen, aber ignoriert: der Server kassiert immer
+   * in der Waehrung der Organisation.
+   */
+  @ApiPropertyOptional({
+    example: 'EUR',
+    deprecated: true,
+    description:
+      'Veraltet und ignoriert: kassiert wird immer in der Währung der Organisation.',
+  })
+  @IsOptional()
   @IsString()
   @MaxLength(3)
-  currency: string;
+  currency?: string;
 }

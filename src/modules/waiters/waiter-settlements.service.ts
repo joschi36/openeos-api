@@ -10,6 +10,11 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager } from 'typeorm';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import {
+  formatAmount,
+  orgCurrency,
+  type CurrencyDefinition,
+} from '../../common/currency';
 import { assertReferencesInOrganization } from '../../common/utils/organization-references';
 import {
   getOperatingMode,
@@ -649,13 +654,16 @@ export class WaiterSettlementsService {
   ): Promise<boolean> {
     if (!this.orderPrint) return false;
     const view = await this.findOne(organizationId, settlementId);
+    const currency = orgCurrency(
+      await this.organization(this.dataSource.manager, organizationId),
+    );
     const ok = await this.orderPrint.printWaiterSettlement(
       organizationId,
       {
         printerId: target.printerId,
         deviceId: target.deviceId ?? view.deviceId,
       },
-      settlementPrintData(view, { reprint }),
+      settlementPrintData(view, { reprint, currency }),
     );
     if (ok && !view.printedAt) {
       await this.dataSource.query(
@@ -674,10 +682,13 @@ export class WaiterSettlementsService {
     deviceName: string | null,
   ): Promise<boolean> {
     if (!this.orderPrint) return false;
+    const currency = orgCurrency(
+      await this.organization(this.dataSource.manager, organizationId),
+    );
     return this.orderPrint.printWaiterSettlement(
       organizationId,
       target,
-      summaryPrintData(summary, deviceName),
+      summaryPrintData(summary, deviceName, currency),
     );
   }
 
@@ -1165,19 +1176,23 @@ function cashPart(totals: SettlementTotals) {
   };
 }
 
-function tableLabel(t: SettlementOpenTable): string {
+function tableLabel(
+  t: SettlementOpenTable,
+  currency: CurrencyDefinition,
+): string {
   const table = t.tableNumber
     ? `Tisch ${t.tableNumber}`
     : `#${t.dailyNumber ?? t.orderNumber}`;
   return t.openAmount !== undefined
-    ? `${table}: ${t.openAmount.toFixed(2).replace('.', ',')}`
+    ? `${table}: ${formatAmount(t.openAmount, currency)}`
     : table;
 }
 
 export function settlementPrintData(
   view: SettlementView,
-  options: { reprint?: boolean } = {},
+  options: { reprint?: boolean; currency: CurrencyDefinition },
 ): Record<string, unknown> {
+  const { currency } = options;
   return {
     title: 'ABRECHNUNG',
     number: view.number,
@@ -1205,7 +1220,9 @@ export function settlementPrintData(
     ...cashPart(view.totals),
     cash_counted: view.cashCounted,
     difference: view.difference,
-    open_tables: view.openTables.map((t) => ({ label: tableLabel(t) })),
+    open_tables: view.openTables.map((t) => ({
+      label: tableLabel(t, currency),
+    })),
     forced: view.forced,
     note: view.note,
     training: trainingText(view.totals),
@@ -1217,6 +1234,7 @@ export function settlementPrintData(
 export function summaryPrintData(
   summary: WaiterSummaryView,
   deviceName: string | null,
+  currency: CurrencyDefinition,
 ): Record<string, unknown> {
   return {
     title: 'ZWISCHENSTAND',
@@ -1233,7 +1251,9 @@ export function summaryPrintData(
     ...cashPart(summary.totals),
     cash_counted: null,
     difference: null,
-    open_tables: summary.openTables.map((t) => ({ label: tableLabel(t) })),
+    open_tables: summary.openTables.map((t) => ({
+      label: tableLabel(t, currency),
+    })),
     forced: false,
     note: null,
     training: trainingText(summary.totals),

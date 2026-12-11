@@ -52,7 +52,7 @@ export class ReportsController {
     operationId: 'getSalesReport',
     summary: 'Umsatzbericht',
     description:
-      'Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Scope `read` und Modulrecht Auswertung.',
+      'Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Schweizer Organisationen zusätzlich `pfand: { collected, refunded, net }` — Pfand ist dort kein Entgelt und steht nicht im MWST-Bericht. Scope `read` und Modulrecht Auswertung.',
   })
   async getSalesReport(
     @CurrentOrganization() organizationId: string,
@@ -74,7 +74,7 @@ export class ReportsController {
     operationId: 'getVatReport',
     summary: 'Umsatz und Umsatzsteuer je Steuersatz',
     description:
-      'Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Scope `read` und Modulrecht Auswertung.',
+      'Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Servicegebühren ohne gespeicherten Satz stehen beim Normalsatz des Landes. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung.',
   })
   async getVatReport(
     @CurrentOrganization() organizationId: string,

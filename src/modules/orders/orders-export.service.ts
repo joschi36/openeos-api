@@ -24,6 +24,7 @@ import {
   csvText,
 } from '../../common/utils/csv.util';
 import { localDateKey } from '../../common/utils/date-range.util';
+import { orgCurrency } from '../../common/currency';
 import {
   displayStatusOf,
   type OrderDisplayStatus,
@@ -159,11 +160,18 @@ export interface OrderItemExportRow {
   station_name: string | null;
 }
 
+/** Was eine Spalte ausser der Zeile braucht. */
+export interface CsvContext {
+  orderOnly: boolean;
+  /** ISO-Code der Waehrung der Organisation (Standard EUR). */
+  currency?: string;
+}
+
 export interface CsvColumn<T> {
   header: string;
   /** Betrag — faellt in der Betriebsart „Nur Bons“ weg. */
   money?: boolean;
-  value: (row: T, ctx: { orderOnly: boolean }) => string;
+  value: (row: T, ctx: CsvContext) => string;
 }
 
 const yesNo = (value: boolean) => (value ? 'Ja' : 'Nein');
@@ -278,6 +286,14 @@ export const ORDER_COLUMNS: ReadonlyArray<CsvColumn<OrderExportRow>> = [
   { header: 'Testbestellung', value: (r) => yesNo(r.is_test) },
   { header: 'Gastname', value: (r) => csvText(r.customer_name) },
   { header: 'Anmerkung', value: (r) => csvText(r.notes) },
+  /* Neue Spalten stehen am Ende, damit bestehende Auswertungen (feste
+     Spaltenpositionen) unveraendert weiterlaufen. Waehrung der Betraege:
+     die der Organisation (Bestellungen speichern keine eigene). */
+  {
+    header: 'Währung',
+    money: true,
+    value: (_r, { currency }) => csvText(currency ?? 'EUR'),
+  },
 ];
 
 /** Spalten der Datei „Positionen“ (eine Zeile je Bestellposition). */
@@ -348,10 +364,10 @@ export function columnsFor<T>(
 export function csvRows<T>(
   columns: ReadonlyArray<CsvColumn<T>>,
   rows: readonly T[],
-  orderOnly: boolean,
+  ctx: CsvContext,
 ): string {
   return rows
-    .map((row) => csvLine(columns.map((c) => c.value(row, { orderOnly }))))
+    .map((row) => csvLine(columns.map((c) => c.value(row, ctx))))
     .join('');
 }
 
@@ -451,6 +467,7 @@ export class OrdersExportService {
       select: OPERATING_MODE_SELECT,
     });
     const orderOnly = isOrdersOnly(organization);
+    const currency = orgCurrency(organization).code;
     const variant = query.variant ?? OrdersExportVariant.ORDERS;
 
     const qb = this.orderRepository
@@ -467,14 +484,18 @@ export class OrdersExportService {
         ? `bestellpositionen_${day}.csv`
         : `bestellungen_${day}.csv`;
 
-    return { filename, chunks: this.chunks(ids, variant, orderOnly) };
+    return {
+      filename,
+      chunks: this.chunks(ids, variant, { orderOnly, currency }),
+    };
   }
 
   private async *chunks(
     ids: string[],
     variant: OrdersExportVariant,
-    orderOnly: boolean,
+    ctx: CsvContext,
   ): AsyncGenerator<string> {
+    const { orderOnly } = ctx;
     const manager = this.orderRepository.manager;
     if (variant === OrdersExportVariant.ITEMS) {
       const columns = columnsFor(ITEM_COLUMNS, orderOnly);
@@ -483,7 +504,7 @@ export class OrdersExportService {
         const rows = await manager.query<OrderItemExportRow[]>(ITEM_SQL, [
           ids.slice(i, i + BATCH_SIZE),
         ]);
-        if (rows.length) yield csvRows(columns, rows, orderOnly);
+        if (rows.length) yield csvRows(columns, rows, ctx);
       }
       return;
     }
@@ -494,7 +515,7 @@ export class OrdersExportService {
       const rows = await manager.query<OrderExportRow[]>(ORDER_SQL, [
         ids.slice(i, i + BATCH_SIZE),
       ]);
-      if (rows.length) yield csvRows(columns, rows, orderOnly);
+      if (rows.length) yield csvRows(columns, rows, ctx);
     }
   }
 

@@ -25,6 +25,7 @@ import {
 } from '../../database/entities/user-organization.entity';
 import { AdminAction } from '../../database/entities/admin-audit-log.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { PLATFORM_CURRENCY } from '../../common/currency';
 import { shiftCalendarDaysInZone } from '../../common/utils/event-schedule.util';
 import { StripeService } from '../stripe/stripe.service';
 import { EmailService } from '../email/email.service';
@@ -221,7 +222,7 @@ export class StripeInvoiceService {
   }): Promise<{ customerId: string; snapshot: InvoiceSnapshot }> {
     const { event, organization, price } = params;
     const tseSurcharge = params.tseSurcharge ?? 0;
-    const currency = organization.settings?.currency || 'EUR';
+    const currency = PLATFORM_CURRENCY;
     const timeZone = organization.settings?.timezone || DEFAULT_TIMEZONE;
     const address = organization.billingAddress;
 

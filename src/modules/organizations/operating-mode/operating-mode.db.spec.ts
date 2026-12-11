@@ -417,7 +417,25 @@ describeWithDb('Operating modes against Postgres', () => {
     await expect(
       countries.setCountryOnce(id, 'DE', admin),
     ).rejects.toMatchObject({ response: { reason: 'COUNTRY_ALREADY_SET' } });
-    await countries.adminSetCountry(id, 'CH', 'Sitz in Basel', superAdmin);
+    // Der Wechsel in die Schweiz braucht die passende Waehrung.
+    await expect(
+      countries.adminSetCountry(id, 'CH', 'Sitz in Basel', superAdmin),
+    ).rejects.toMatchObject({ response: { reason: 'CURRENCY_NOT_ALLOWED' } });
+    await countries.adminSetCountry(
+      id,
+      'CH',
+      'Sitz in Basel',
+      superAdmin,
+      {},
+      'CHF',
+    );
+    const settings = (
+      await ds.query<{ settings: Record<string, unknown> }[]>(
+        `SELECT settings FROM organizations WHERE id = $1`,
+        [id],
+      )
+    )[0].settings;
+    expect(settings.currency).toBe('CHF');
     const history = await countries.history(id);
     expect(history.map((h) => h.toValue)).toEqual(['CH', 'AT']);
     expect((await modes.stateOf(id)).country).toBe('CH');

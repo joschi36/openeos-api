@@ -1,3 +1,4 @@
+import { orgCurrency } from '../../common/currency';
 import {
   Injectable,
   NotFoundException,
@@ -116,7 +117,10 @@ export class PrintJobsService {
       templateId: createDto.templateId || null,
       orderId: createDto.orderId || null,
       orderItemId: createDto.orderItemId || null,
-      payload: { ...createDto.payload, templateName },
+      payload: {
+        ...(await this.withCurrency(createDto.payload, organizationId)),
+        templateName,
+      },
       status: PrintJobStatus.QUEUED,
       attempts: 0,
     });
@@ -137,6 +141,27 @@ export class PrintJobsService {
     );
 
     return printJob;
+  }
+
+  /**
+   * Jeder Druckauftrag traegt die Waehrungsdefinition der Organisation
+   * (`currency`), damit der Agent nichts fest verdrahtet. Liegen die
+   * Druckdaten unter `data`, kommt sie dorthin, sonst auf oberste Ebene.
+   */
+  private async withCurrency(
+    payload: Record<string, unknown> | undefined,
+    organizationId: string,
+  ): Promise<Record<string, unknown>> {
+    const organization = await this.printerRepository.manager.findOne(
+      Organization,
+      { where: { id: organizationId }, select: OPERATING_MODE_SELECT },
+    );
+    const currency = orgCurrency(organization);
+    const data = payload?.data;
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      return { ...payload, data: { ...data, currency } };
+    }
+    return { ...payload, currency };
   }
 
   /**
@@ -380,7 +405,11 @@ export class PrintJobsService {
       payload: {
         copies,
         templateName,
-        data: { ...(payload || {}), hide_prices: hidePrices },
+        data: {
+          ...(payload || {}),
+          hide_prices: hidePrices,
+          currency: orgCurrency(organization),
+        },
       },
       status: PrintJobStatus.QUEUED,
       attempts: 0,

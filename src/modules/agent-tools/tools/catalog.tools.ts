@@ -8,6 +8,7 @@ import type {
   ProductOptionGroup,
 } from '../../../database/entities';
 import { TokenScope } from '../../api-tokens/api-scopes';
+import { formatMoney, orgCurrency } from '../../../common/currency';
 import { CategoriesService } from '../../categories/categories.service';
 import type {
   CreateCategoryDto,
@@ -107,7 +108,9 @@ const optionGroupInput = z
             priceModifier: z
               .number()
               .default(0)
-              .describe('EUR, added to price'),
+              .describe(
+                "Surcharge in the organization's currency, added to price",
+              ),
             default: z.boolean().optional(),
           })
           .strict(),
@@ -146,14 +149,16 @@ const productInput = z
       .min(0)
       .max(99_999_999.99)
       .optional()
-      .describe('Gross price in EUR; required for new products'),
+      .describe(
+        "Gross price in the organization's currency; required for new products",
+      ),
     taxRate: z
       .number()
       .min(0)
       .max(100)
       .optional()
       .describe(
-        "Percent, one of the organization's allowed rates (e.g. 19 or 7 in Germany, 21 or 9 in the Netherlands)",
+        "Percent; one of the organization's allowed rates (e.g. DE 19/7, NL 21/9, CH 8.1/2.6)",
       ),
     description: z.string().max(2000).nullable().optional(),
     pfandTypeId: uuid.nullable().optional(),
@@ -240,7 +245,7 @@ export class CatalogTools {
     return defineTool({
       name: 'list_products',
       description:
-        'Products of an event (price in EUR, tax rate in percent). Filter by category or name; includeOptions adds variant/option groups.',
+        "Products of an event (price in the organization's currency, tax rate in percent). Filter by category or name; includeOptions adds variant/option groups.",
       inputSchema: z
         .object({
           eventId: uuid,
@@ -283,7 +288,7 @@ export class CatalogTools {
     return defineTool({
       name: 'list_pfand_types',
       description:
-        'Deposit (Pfand) types of the organization with amounts in EUR and their VAT rate (vatRate, percent).',
+        "Deposit (Pfand) types of the organization with amounts in the organization's currency and their VAT rate (vatRate, percent; Swiss organizations: 0, Pfand is not consideration).",
       inputSchema: z.object({}).strict(),
       scope: TokenScope.READ,
       mutating: false,
@@ -727,18 +732,23 @@ export class CatalogTools {
     return defineTool({
       name: 'create_pfand_type',
       description:
-        'Create a deposit (Pfand) type, e.g. "Becher" 2.00 EUR. vatRate = VAT rate of the drinks/goods this deposit belongs to (usually the standard rate of the organization country, e.g. 19 in Germany); Pfand is part of the consideration and its return reduces revenue and VAT at the same rate.',
+        'Create a deposit (Pfand) type, e.g. "Becher" 2.00, amount in the organization\'s currency. vatRate = VAT rate of the drinks/goods this deposit belongs to, one of the rates of the organization country (e.g. 19/7/0 in Germany; also for organizations without VAT — Kleinunternehmer —, which then show no VAT anyway; default: the standard rate of the country, 0 without a known country); Pfand is part of the consideration and its return reduces revenue and VAT at the same rate. Switzerland: Pfand is not consideration — omit vatRate (any value is rejected).',
       inputSchema: z
         .object({
           name: z.string().min(1).max(255),
-          amount: z.number().min(0).multipleOf(0.01).describe('EUR'),
+          amount: z
+            .number()
+            .min(0)
+            .multipleOf(0.01)
+            .describe("Amount in the organization's currency"),
           vatRate: z
             .number()
             .min(0)
             .max(100)
+            .nullable()
             .optional()
             .describe(
-              "VAT rate in percent; must be one of the VAT rates of the organization's country (other rates are rejected). Default: the country's standard rate",
+              "VAT rate in percent: one of the organization country's rates (e.g. Germany 19/7/0, also without VAT; other rates are rejected), default the country's standard rate; omit for Swiss organizations",
             ),
           isActive: z.boolean().optional(),
           sortOrder: z.number().int().min(0).optional(),
@@ -761,10 +771,13 @@ export class CatalogTools {
             ctx.user,
             'pfand',
           );
+          const currency = orgCurrency(
+            await this.organizations.findOne(ctx.organizationId, ctx.user),
+          );
           return preview(
             duplicate
-              ? `Pfandart „${dto.name}“ gibt es schon (${duplicate.id}, ${money(duplicate.amount)} €) — würde trotzdem eine zweite anlegen`
-              : `Würde Pfandart „${dto.name}“ (${dto.amount.toFixed(2)} €) anlegen`,
+              ? `Pfandart „${dto.name}“ gibt es schon (${duplicate.id}, ${formatMoney(duplicate.amount, currency)}) — würde trotzdem eine zweite anlegen`
+              : `Würde Pfandart „${dto.name}“ (${formatMoney(dto.amount, currency)}) anlegen`,
             { wouldCreate: dto, existingId: duplicate?.id ?? null },
           );
         }

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { formatMoney, type CurrencyDefinition } from '../../common/currency';
 import {
   getOperatingMode,
   isTokensAllowed,
@@ -31,6 +32,14 @@ import type {
  * - Kleinunternehmer: immer wie Mehrzweck (Einheitlichkeit).
  * - Annahme „an Geldes statt“ ist Kassenfunktion (AEAO zu § 146a Nr. 1.2):
  *   nur in „Alle Funktionen“, in Deutschland nur mit aktiver Cloud-TSE.
+ *
+ * Schweiz (Design §4a, MWST-Info 04 Ziff. 2.7.6): dieselbe Mechanik unter
+ * anderen Namen — Mehrzweck = **Wertgutschein** (Zahlungsmittel, MWST erst
+ * bei der Einloesung, auf dem Verkaufsbeleg keine MWST), Einzweck =
+ * **Leistungsgutschein** (Vorauszahlung fuer eine bestimmbare Leistung,
+ * MWST beim Verkauf, Art. 40 Abs. 1 lit. c MWSTG). Eine Getraenkemarke, die
+ * auch fuer alkoholische Getraenke gilt, ist ein Wertgutschein (ESTV,
+ * Beispiel 4). Standard auch dort: Wertgutschein.
  */
 
 export const cents = (value: number | string | null | undefined): number =>
@@ -64,6 +73,16 @@ export function assertTokensAllowed(
   if (mode === 'orders_only') throw orderOnlyModeError();
   if (mode === 'cashless') throw paymentMethodNotAllowedCashlessError('tokens');
   if (!isTokensAllowed(org)) throw tseRequiredForTokensError();
+}
+
+// ---------------------------------------------------------- Laender
+
+const isSwiss = (country: string | null | undefined): boolean =>
+  (country ?? '').toUpperCase() === 'CH';
+
+/** Art, wenn beim Anlegen keine angegeben ist: in DE und CH Mehrzweck. */
+export function defaultTokenKind(): TokenKind {
+  return 'multi_purpose';
 }
 
 // ---------------------------------------------------------------- Typen
@@ -143,24 +162,29 @@ export function singlePurposeProblem(input: {
   vatExempt: boolean | undefined | null;
   /** Saetze der Artikel, die die Beschraenkung trifft (leer = keine Beschraenkung). */
   restrictedRates: number[] | null;
+  /** Land der Organisation (Begriffe in den Meldungen). */
+  country?: string | null;
 }): {
   reason: string;
   message: string;
   params?: Record<string, unknown>;
 } | null {
+  const swiss = isSwiss(input.country);
   if (input.vatExempt !== false) {
     return {
       reason: ErrorReasons.TOKEN_SINGLE_PURPOSE_SMALL_BUSINESS,
-      message:
-        'Als Kleinunternehmer buchst du Wertmarken immer als Mehrzweckgutschein (keine Umsatzsteuer, einheitlich).',
+      message: swiss
+        ? 'Ohne MWST-Pflicht buchst du Wertmarken immer als Wertgutschein (keine MWST, einheitlich).'
+        : 'Als Kleinunternehmer buchst du Wertmarken immer als Mehrzweckgutschein (keine Umsatzsteuer, einheitlich).',
     };
   }
   const rate = Number(input.vatRate);
   if (input.vatRate === null || input.vatRate === undefined || !(rate > 0)) {
     return {
       reason: ErrorReasons.TOKEN_SINGLE_PURPOSE_RATE_REQUIRED,
-      message:
-        'Ein Einzweckgutschein braucht den einen Steuersatz, für den er gilt (z. B. 19 % für Getränke).',
+      message: swiss
+        ? 'Ein Leistungsgutschein braucht den einen Steuersatz, für den er gilt (z. B. 2.6 % für Take-away-Mahlzeiten).'
+        : 'Ein Einzweckgutschein braucht den einen Steuersatz, für den er gilt (z. B. 19 % für Getränke).',
     };
   }
   if (input.restrictedRates) {
@@ -175,9 +199,12 @@ export function singlePurposeProblem(input: {
       ...new Set(input.restrictedRates.map((r) => Math.round(r * 100) / 100)),
     ].sort((a, b) => b - a);
     if (distinct.length > 1 || distinct[0] !== Math.round(rate * 100) / 100) {
+      const found = distinct.map((r) => `${r} %`).join(', ');
       return {
         reason: ErrorReasons.TOKEN_SINGLE_PURPOSE_MIXED_RATES,
-        message: `Ein Einzweckgutschein geht nur, wenn alle zugeordneten Artikel denselben Steuersatz haben (${rate} %). Gefunden: ${distinct.map((r) => `${r} %`).join(', ')}. Nimm einen Mehrzweckgutschein oder passe die Auswahl an.`,
+        message: swiss
+          ? `Ein Leistungsgutschein geht nur, wenn alle zugeordneten Artikel denselben Steuersatz haben (${rate} %). Gefunden: ${found}. Nimm einen Wertgutschein oder passe die Auswahl an – eine Marke für Getränke mit und ohne Alkohol ist ein Wertgutschein (ESTV, MWST-Info 04 Ziff. 2.7.6, Beispiel 4).`
+          : `Ein Einzweckgutschein geht nur, wenn alle zugeordneten Artikel denselben Steuersatz haben (${rate} %). Gefunden: ${found}. Nimm einen Mehrzweckgutschein oder passe die Auswahl an.`,
         params: { rates: distinct, rate },
       };
     }
@@ -348,22 +375,24 @@ export function paymentTokenLines(
 export function tokenNotEligibleError(
   names: string[],
   excessCents: number,
+  currency: CurrencyDefinition,
 ): BadRequestException {
   return new BadRequestException({
     code: ErrorCodes.VALIDATION_ERROR,
     reason: ErrorReasons.TOKEN_NOT_ELIGIBLE,
-    message: `${names.join(', ')}: Diese Marken gelten nicht für alle Artikel. ${(excessCents / 100).toFixed(2).replace('.', ',')} € lassen sich nicht damit bezahlen – nimm weniger Marken und kassiere den Rest anders.`,
+    message: `${names.join(', ')}: Diese Marken gelten nicht für alle Artikel. ${formatMoney(excessCents / 100, currency)} lassen sich nicht damit bezahlen – nimm weniger Marken und kassiere den Rest anders.`,
     params: { tokenTypes: names, excess: excessCents / 100 },
   });
 }
 
 export function tokenOverpaymentError(
   excessCents: number,
+  currency: CurrencyDefinition,
 ): BadRequestException {
   return new BadRequestException({
     code: ErrorCodes.VALIDATION_ERROR,
     reason: ErrorReasons.TOKEN_OVERPAYMENT,
-    message: `Die Marken sind ${(excessCents / 100).toFixed(2).replace('.', ',')} € mehr wert als der offene Betrag. Wechselgeld in Marken gibt es nicht: Nimm weniger Marken oder buche den Rest als Trinkgeld.`,
+    message: `Die Marken sind ${formatMoney(excessCents / 100, currency)} mehr wert als der offene Betrag. Wechselgeld in Marken gibt es nicht: Nimm weniger Marken oder buche den Rest als Trinkgeld.`,
     params: { excess: excessCents / 100 },
   });
 }

@@ -15,12 +15,13 @@ import {
   ErrorCodes,
   ErrorReasons,
 } from '../../../common/constants/error-codes';
-import {
-  defaultPfandVatRateFor,
-  mapGermanTaxRate,
-  taxRatesFor,
-} from '../../../common/constants/tax-rates';
+import { formatMoney, orgCurrency } from '../../../common/currency';
 import { CronLockService } from '../../../common/redis/cron-lock.service';
+import { vatRulesFor } from '../../../common/vat/country-vat-rules';
+import {
+  TaxRatesService,
+  mapGermanTaxRate,
+} from '../../tax-rates/tax-rates.service';
 import {
   dayBoundsInZone,
   listEventDayKeys,
@@ -167,6 +168,7 @@ export class DemoEventService {
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => GatewayService))
     private readonly gateway: GatewayService,
+    private readonly taxRates: TaxRatesService,
     @Optional() private readonly cronLock?: CronLockService,
     @Optional() private readonly eventPhase?: EventPhaseService,
   ) {}
@@ -428,10 +430,7 @@ export class DemoEventService {
     const mode = getOperatingMode(organization);
     // Die Demo-Inhalte sind mit deutschen Saetzen (19 / 7) geschrieben;
     // andere Laender bekommen ihren Regel- bzw. ermaessigten Satz.
-    const allowedRates = taxRatesFor(
-      organization.country ?? undefined,
-      settings?.vatExempt,
-    );
+    const allowedRates = await this.taxRates.allowedFor(organization, now);
     const rateFor = (rate: number) => mapGermanTaxRate(rate, allowedRates);
 
     // Laeuft schon etwas an den Kassen, bleibt die Demo inaktiv.
@@ -461,7 +460,7 @@ export class DemoEventService {
       manager,
       organizationId,
       content,
-      organization.country ?? null,
+      await this.taxRates.defaultPfandVatRate(organization, now),
     );
 
     const meta: DemoEventMeta = {
@@ -556,7 +555,14 @@ export class DemoEventService {
       manager.getRepository(TokenType).create({
         organizationId,
         eventId: event.id,
-        name: content.tokenName,
+        // Die Inhalte nennen den Wert in Euro; andere Waehrungen (CHF)
+        // bekommen ihren eigenen Betrag.
+        name:
+          orgCurrency(organization).code === 'EUR'
+            ? content.tokenName
+            : content.tokenNameWithValue(
+                formatMoney(content.tokenValue, orgCurrency(organization)),
+              ),
         value: content.tokenValue,
         kind: 'multi_purpose',
         vatRate: null,
@@ -742,7 +748,7 @@ export class DemoEventService {
     manager: EntityManager,
     organizationId: string,
     content: DemoContent,
-    country: string | null,
+    vatRate: number,
   ): Promise<{ type: PfandType; created: boolean }> {
     const repo = manager.getRepository(PfandType);
     const existing = (
@@ -757,7 +763,7 @@ export class DemoEventService {
         organizationId,
         name: content.pfandName,
         amount: content.pfandAmount,
-        vatRate: defaultPfandVatRateFor(country),
+        vatRate,
         isActive: true,
         sortOrder: 99,
       }),
@@ -839,6 +845,8 @@ export class DemoEventService {
     const { organization, event, content, products, mode } = input;
     const ordersOnly = mode === 'orders_only';
     const vatExempt = organization.settings?.vatExempt;
+    // Laenderregeln (CH: Pfand ohne MWST) wie an der Kasse (Design §4a).
+    const rules = vatRulesFor(organization.country);
     const plans = planDemoOrders({
       now: input.now,
       dayStart: input.dayStart,
@@ -928,7 +936,7 @@ export class DemoEventService {
           productionStationId: stationId,
           pfandTypeId: deposit > 0 ? input.pfand.id : null,
           depositAmount: deposit,
-          depositTaxRate: deposit > 0 ? pfandVatRate(input.pfand) : null,
+          depositTaxRate: deposit > 0 ? pfandVatRate(input.pfand, rules) : null,
           isRefill: false,
           addedByWaiterId: waiter?.id ?? null,
           createdAt: at,
@@ -943,7 +951,7 @@ export class DemoEventService {
         items.reduce((s, i) => s + Number(i.depositAmount) * i.quantity, 0),
       );
       const total = round2(subtotal + pfandTotal);
-      const taxTotal = orderTaxTotal(items, 0, vatExempt, null);
+      const taxTotal = orderTaxTotal(items, 0, vatExempt, rules, null);
       const allDelivered = items.every(
         (i) => i.status === OrderItemStatus.DELIVERED,
       );
