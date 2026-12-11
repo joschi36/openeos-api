@@ -107,12 +107,43 @@ export async function lockAndFindBookedTransaction(
 }
 
 /**
+ * Die Belastung fuer diese Buchung beanspruchen: eine Zeile in
+ * `payment_transactions` je Organisation, Anbieter und ID, in der
+ * Transaktion der Buchung (einmal je Belastung, auch wenn eine
+ * Sammelzahlung die ID an mehrere Zahlungen schreibt). Gibt es die Zeile
+ * schon, ist die Belastung gebucht: 409 PAYMENT_TRANSACTION_ALREADY_BOOKED.
+ * Die Datenbank sichert so ab, was die Sperre und die Suche pruefen; fuer
+ * Buchungen von vor der Tabelle bleibt die Suche
+ * (`lockAndFindBookedTransaction`).
+ */
+export async function claimTransaction(
+  manager: EntityManager,
+  organizationId: string,
+  provider: PaymentProvider,
+  transactionId: string,
+): Promise<void> {
+  // ON CONFLICT DO NOTHING statt Fehler: die Transaktion der Buchung bleibt
+  // gueltig, der Aufrufer bekommt die 409.
+  const inserted: unknown[] = await manager.query(
+    `INSERT INTO payment_transactions (organization_id, provider, provider_transaction_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING
+     RETURNING provider_transaction_id`,
+    [organizationId, provider, transactionId],
+  );
+  if (inserted.length === 0) {
+    throw transactionAlreadyBookedError(transactionId);
+  }
+}
+
+/**
  * Buchung ohne Erkennung von Wiederholungen (Einzel-, Teilzahlung,
  * Markenverkauf): Karte/SumUp mit Transaktions-ID nur, wenn die ID in der
  * Organisation noch nirgends gebucht ist — sonst 409
- * PAYMENT_TRANSACTION_ALREADY_BOOKED und nichts wird gebucht. Innerhalb
- * der Transaktion der Buchung aufrufen (die Sperre gilt bis zu ihrem
- * Ende). Andere Zahlarten und Zahlungen ohne ID: nichts zu pruefen.
+ * PAYMENT_TRANSACTION_ALREADY_BOOKED und nichts wird gebucht. Beansprucht
+ * die Belastung danach (`claimTransaction`). Innerhalb der Transaktion der
+ * Buchung aufrufen (Sperre und Anspruch gelten mit ihr). Andere Zahlarten
+ * und Zahlungen ohne ID: nichts zu pruefen.
  */
 export async function assertTransactionNotBooked(
   manager: EntityManager,
@@ -133,4 +164,10 @@ export async function assertTransactionNotBooked(
   if (booked.payments.length > 0 || booked.tokenSales.length > 0) {
     throw transactionAlreadyBookedError(transactionId);
   }
+  await claimTransaction(
+    manager,
+    organizationId,
+    CHARGED_PROVIDERS[paymentMethod]!,
+    transactionId,
+  );
 }

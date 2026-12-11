@@ -54,6 +54,8 @@ const alreadyBooked = {
 interface Booked {
   payments?: unknown[];
   tokenSales?: unknown[];
+  /** Schon beanspruchte Belastungen (`Organisation|Anbieter|ID`). */
+  claims?: string[];
 }
 
 /** Manager einer Transaktion: Sperre, Suche, Repositories der Buchung. */
@@ -65,6 +67,12 @@ function fakeManager(
   const byEntity = new Map(repositories);
   const manager = {
     query: jest.fn((sql: string, params: unknown[]) => {
+      if (sql.includes('INSERT INTO payment_transactions')) {
+        calls.push(['claim', params]);
+        const key = params.join('|');
+        if (booked.claims?.includes(key)) return Promise.resolve([]);
+        return Promise.resolve([{ provider_transaction_id: params[2] }]);
+      }
       calls.push(['query', sql, params]);
       return Promise.resolve([]);
     }),
@@ -141,6 +149,7 @@ describe('assertTransactionNotBooked', () => {
         },
       ],
       ['tokenSales', { organizationId: ORG_ID, providerTransactionId: 'tx-1' }],
+      ['claim', [ORG_ID, PaymentProvider.SUMUP, 'tx-1']],
     ]);
   });
 
@@ -157,6 +166,34 @@ describe('assertTransactionNotBooked', () => {
         'tx-1',
       ),
     ).rejects.toMatchObject(alreadyBooked);
+  });
+
+  it('claimed already, even without a stored row (e.g. a device single payment keeps no id): 409', async () => {
+    const { manager } = fakeManager({ claims: [`${ORG_ID}|CARD|tx-1`] });
+    await expect(
+      assertTransactionNotBooked(
+        manager as never,
+        ORG_ID,
+        PaymentMethod.CARD,
+        'tx-1',
+      ),
+    ).rejects.toMatchObject(alreadyBooked);
+  });
+
+  it('the claim is per provider: the same id from the other provider is another charge', async () => {
+    const { manager, calls } = fakeManager({
+      claims: [`${ORG_ID}|CARD|tx-1`],
+    });
+    await assertTransactionNotBooked(
+      manager as never,
+      ORG_ID,
+      PaymentMethod.SUMUP_TERMINAL,
+      'tx-1',
+    );
+    expect(calls.at(-1)).toEqual([
+      'claim',
+      [ORG_ID, PaymentProvider.SUMUP, 'tx-1'],
+    ]);
   });
 
   it.each([
@@ -352,6 +389,7 @@ describe.each([
     it.each([
       ['payment', { payments: [{ id: 'p-0' }] }],
       ['token sale', { tokenSales: [{ id: 'tt-0' }] }],
+      ['charge (claim only)', { claims: [`${ORG_ID}|SUMUP|tx-1`] }],
     ])(
       'card with the id of a booked %s: 409, nothing booked',
       async (_kind, booked) => {
@@ -399,7 +437,10 @@ describe('TokenTransactionsService.sell: a booked transaction id is not sold aga
     const inner = {
       ...tx.manager,
       query: jest.fn((sql: string, params: unknown[]) => {
-        if (params[0] !== PAYMENT_TRANSACTION_LOCK_NAMESPACE) {
+        if (
+          sql.includes('pg_advisory_xact_lock') &&
+          params[0] !== PAYMENT_TRANSACTION_LOCK_NAMESPACE
+        ) {
           return Promise.reject(numberLock);
         }
         return tx.manager.query(sql, params);
@@ -453,6 +494,7 @@ describe('TokenTransactionsService.sell: a booked transaction id is not sold aga
   it.each([
     ['payment', { payments: [{ id: 'p-0' }] }],
     ['token sale', { tokenSales: [{ id: 'tt-0' }] }],
+    ['charge (claim only)', { claims: [`${ORG_ID}|CARD|tx-1`] }],
   ])(
     'card with the id of a booked %s: 409 before the number is drawn',
     async (_kind, booked) => {
@@ -464,7 +506,12 @@ describe('TokenTransactionsService.sell: a booked transaction id is not sold aga
   it('a new transaction id passes the check and goes on to the number', async () => {
     const { sell, calls, numberLock } = setup({});
     await expect(sell('sumup_terminal', ' tx-1 ')).rejects.toBe(numberLock);
-    expect(calls.map((c) => c[0])).toEqual(['query', 'payments', 'tokenSales']);
+    expect(calls.map((c) => c[0])).toEqual([
+      'query',
+      'payments',
+      'tokenSales',
+      'claim',
+    ]);
   });
 
   it('cash is not looked up', async () => {

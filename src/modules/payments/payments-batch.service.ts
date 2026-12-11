@@ -79,6 +79,7 @@ import { applyRoundingDelta } from '../orders/order-totals';
 import { BatchPaymentDto, BatchQuoteDto } from './dto/batch-payment.dto';
 import { clientPaymentMetadata } from './payment-metadata';
 import {
+  claimTransaction,
   lockAndFindBookedTransaction,
   transactionAlreadyBookedError,
   transactionIdOf,
@@ -1249,6 +1250,12 @@ export class PaymentsBatchService {
         }),
       );
     });
+    // Neue Belastung (keine Wiederholung): einmal beanspruchen, auch wenn
+    // die ID an der Zahlung jeder Bestellung steht. Schon beansprucht
+    // (z. B. Einzelzahlung oder Markenverkauf mit derselben ID): 409.
+    if (transactionId && payments.some((p) => p.providerTransactionId)) {
+      await claimTransaction(manager, organizationId, provider, transactionId);
+    }
     if (payments.length) {
       await manager.save(payments);
       // Gespeicherte Defaults kommen als Text zurueck (decimal): fuer die

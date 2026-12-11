@@ -63,6 +63,8 @@ class FakeDb {
   orderEvents: Record<string, unknown>[] = [];
   organization: Row = { id: ORG, settings: { vatExempt: false } };
   locks: unknown[] = [];
+  /** `payment_transactions`: Organisation|Anbieter|ID je Belastung. */
+  claims: string[] = [];
   private seq = 0;
 
   rowsOf(entity: unknown): Row[] {
@@ -124,8 +126,17 @@ class FakeDb {
           ),
         );
       },
-      // Advisory-Lock je Transaktions-ID (kein Ergebnis).
-      query: (_sql: string, _params: unknown[] = []) => Promise.resolve([]),
+      // Advisory-Lock je Transaktions-ID (kein Ergebnis); Anspruch auf
+      // eine Belastung in `payment_transactions` (ON CONFLICT DO NOTHING).
+      query: (sql: string, params: unknown[] = []) => {
+        if (!sql.includes('INSERT INTO payment_transactions')) {
+          return Promise.resolve([]);
+        }
+        const key = params.join('|');
+        if (this.claims.includes(key)) return Promise.resolve([]);
+        this.claims.push(key);
+        return Promise.resolve([{ provider_transaction_id: params[2] }]);
+      },
       create: (_entity: unknown, data: Record<string, unknown>) => ({
         ...data,
       }),
@@ -174,12 +185,14 @@ class FakeDb {
           this.items,
           this.payments,
         ]);
+        const claims = [...this.claims];
         try {
           return await work(this.manager());
         } catch (error) {
           [this.orders, this.items, this.payments] = JSON.parse(
             snapshot,
           ) as Row[][];
+          this.claims = claims;
           throw error;
         }
       },
@@ -1846,6 +1859,38 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       expect(db.payments).toHaveLength(0);
     });
 
+    it('a charge claimed by another booking without a stored id: 409, nothing booked', async () => {
+      const { db, pay } = swiss();
+      // z. B. Einzelzahlung der Kasse (speichert keine ID), nur beansprucht.
+      db.claims.push(`${ORG}|SUMUP|tx-1`);
+      const before = state(db);
+
+      await expect(pay({ ...tx1, expectedTotal: 4.3 })).rejects.toMatchObject(
+        alreadyBooked,
+      );
+
+      expect(state(db)).toBe(before);
+      expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
+    });
+
+    it('one charge for several orders: the id on every payment, claimed once; a retry claims nothing', async () => {
+      const { db, pay } = swiss();
+
+      await pay({ ...tx1, orderIds: ['o1', 'o2'] });
+      expect(
+        db.payments.map((p) => [p.orderId, p.providerTransactionId]),
+      ).toEqual([
+        ['o1', 'tx-1'],
+        ['o2', 'tx-1'],
+      ]);
+      expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
+
+      const retry = await pay({ ...tx1, orderIds: ['o1', 'o2'] });
+      expect(retry.replayed).toBe(true);
+      expect(db.payments).toHaveLength(2);
+      expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
+    });
+
     it('card (foreign terminal) with a booked transaction id: 409 as well', async () => {
       const { db, pay } = swiss();
       const card = { ...tx1, paymentMethod: PaymentMethod.CARD as const };
@@ -2013,7 +2058,14 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
             order: { organizationId: ORG },
           },
         ],
+        // Neue Belastung: einmal beansprucht (Anbieter SumUp, gekuerzte ID).
+        [
+          'query',
+          expect.stringContaining('INSERT INTO payment_transactions'),
+          [ORG, PaymentProvider.SUMUP, 'tx-1'],
+        ],
       ]);
+      expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
     });
 
     it('without a transaction id nothing changes: no lock, only the payments of the requested orders are read', async () => {
