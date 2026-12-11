@@ -221,16 +221,29 @@ describe('builtin print templates and the Cloud-TSE block', () => {
   });
 });
 
-describe('builtin templates print only the VAT rate the API sends', () => {
-  // Kein fester Rueckfall auf 19 %: in der Schweiz gibt es den Satz nicht,
-  // und steuerbefreite Positionen duerfen gar keinen Satz zeigen.
-  it('has no hardcoded tax_rate fallback', () => {
-    for (const source of Object.values(BUILTIN_PRINT_TEMPLATES)) {
-      expect(source).not.toMatch(/tax_rate\s*\|\s*default\(/);
-    }
+describe('builtin templates and the 19 % fallback', () => {
+  // Auftraege mit `tax_amount`, aber ohne `tax_lines` (eigene
+  // POST /print-jobs-Daten): ausserhalb der Schweiz wie bisher „19%“, wenn
+  // kein `tax_rate` kommt; in der Schweiz (MWST/CHF) gibt es den Satz nicht.
+  it('keeps the tax_rate|default("19") line of the receipt outside Switzerland', () => {
     const receipt = BUILTIN_PRINT_TEMPLATES[RECEIPT_TEMPLATE];
     expect(receipt).toContain('tax_lines');
-    expect(receipt).toMatch(/tax_rate is defined/);
+    expect(receipt).toContain(
+      '{% elif tax_amount is defined and (tax_rate is defined or (tax_word != "MWST" and currency.ascii != "CHF")) %}\n' +
+        '{{ row("enth. " ~ tax_word ~ " " ~ tax_rate|default("19") ~ "%:", tax_amount|currency(currency.ascii)) }}\n' +
+        '{% endif %}',
+    );
+    // `tax_word` ist ohne `tax_label` „MwSt“: dieselbe Zeile wie bisher.
+    expect(receipt).toContain(
+      '{% set tax_word = tax_label|default("MwSt", true) %}',
+    );
+  });
+
+  it('no other builtin template guesses a rate', () => {
+    for (const [name, source] of Object.entries(BUILTIN_PRINT_TEMPLATES)) {
+      if (name === RECEIPT_TEMPLATE) continue;
+      expect(source).not.toMatch(/tax_rate\s*\|\s*default\(/);
+    }
   });
 });
 
@@ -278,7 +291,7 @@ describe('builtin templates: Swiss receipt content', () => {
       );
     }
     expect(BUILTIN_PRINT_TEMPLATES[RECEIPT_TEMPLATE]).toContain(
-      'row("enth. " ~ tax_word ~ " " ~ tax_rate ~ "%:", tax_amount|currency(currency.ascii))',
+      'row("enth. " ~ tax_word ~ " " ~ tax_rate|default("19") ~ "%:", tax_amount|currency(currency.ascii))',
     );
   });
 

@@ -362,12 +362,14 @@ Datum: {{ created_at|strftime("%d.%m.%Y %H:%M") }}
 {{ row("Trinkgeld:", tip_amount|float|currency(currency.ascii)) }}
 {% endif %}
 {# Preise sind brutto: ausgewiesen wird die enthaltene MwSt, je Satz eine
-   Zeile. Gedruckt wird nur ein Satz, den die API schickt — kein fester
-   Rueckfall (in der Schweiz gibt es 19 % nicht, und eine ausgenommene
-   Leistung darf gar keinen Satz zeigen). #}
+   Zeile. Bei gemischten Saetzen schickt die API keinen \`tax_rate\` — die alte
+   Einzelzeile haette dann pauschal "19%" neben die Gesamtsumme geschrieben.
+   Der alte Rueckfall auf 19 % (Auftraege mit \`tax_amount\`, aber ohne
+   \`tax_lines\`) bleibt ausserhalb der Schweiz; in der Schweiz (MWST, CHF)
+   gibt es den Satz nicht, dort nur ein Satz, den die API schickt. #}
 {% if tax_lines is defined and tax_lines %}
-${TAX_LINES}{% elif tax_amount is defined and tax_rate is defined %}
-{{ row("enth. " ~ tax_word ~ " " ~ tax_rate ~ "%:", tax_amount|currency(currency.ascii)) }}
+${TAX_LINES}{% elif tax_amount is defined and (tax_rate is defined or (tax_word != "MWST" and currency.ascii != "CHF")) %}
+{{ row("enth. " ~ tax_word ~ " " ~ tax_rate|default("19") ~ "%:", tax_amount|currency(currency.ascii)) }}
 {% endif %}
 {% if vat_exempt_notice is defined and vat_exempt_notice %}
 {{ vat_exempt_notice|replace("§", "Par.")|wordwrap(cols, true, "\\n") }}
