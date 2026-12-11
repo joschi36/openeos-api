@@ -104,6 +104,18 @@ function lineUnitPrice(
   return unit + extras;
 }
 
+/**
+ * Betrag in der Bestellbestaetigung des Shops: Format der Waehrung wie
+ * Kasse und Bon (CHF „CHF 12.35“), Zahl und Zeichen mit U+00A0 wie bisher
+ * `Intl.NumberFormat('de-DE')` — EUR bleibt Byte fuer Byte gleich.
+ */
+export function shopMailAmount(
+  value: number,
+  currencyCode: string | null | undefined,
+): string {
+  return formatMoney(value, currencyOf(currencyCode)).replace(' ', '\u00a0');
+}
+
 @ApiTags('Shop Checkout (Public)')
 @Controller('public/shop')
 @Public()
@@ -695,9 +707,8 @@ export class EventsShopCheckoutController {
         }),
       ]);
 
-      // Format der Waehrung wie Kasse und Bon (CHF „CHF 12.35“).
-      const currency = currencyOf(checkout.currency);
-      const formatAmount = (value: number) => formatMoney(value, currency);
+      const formatAmount = (value: number) =>
+        shopMailAmount(value, checkout.currency);
 
       const rows = checkout.items
         .map((item) => {

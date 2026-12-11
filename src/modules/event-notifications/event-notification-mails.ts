@@ -111,8 +111,12 @@ export function formatDeadline(date: Date, timeZone: string): string {
   return `${formatDay(date, timeZone)}, ${time} Uhr`;
 }
 
-function formatMoney(amount: number, currency: string): string {
-  return formatMoneyIn(amount, currencyOf(currency));
+/**
+ * Betrag in der Waehrung der Organisation. Zahl und Zeichen mit
+ * U+00A0 wie bisher `Intl.NumberFormat('de-DE')` (EUR unveraendert).
+ */
+export function formatMoney(amount: number, currency: string): string {
+  return formatMoneyIn(amount, currencyOf(currency)).replace(' ', '\u00a0');
 }
 
 function formatCount(n: number): string {

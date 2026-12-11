@@ -171,12 +171,17 @@ function tokenLabel(label: string, currency: CurrencyDefinition): string {
     : label.replace(` ${currency.ascii} `, ` ${currency.symbol} `);
 }
 
-/** „12,50 €“ bzw. „CHF 12.50“ wie auf dem Bon, je Waehrung (fehlt: EUR). */
+/**
+ * „12,50 €“ bzw. „CHF 12.50“ wie auf dem Bon, je Waehrung (fehlt: EUR).
+ * Zahl und Zeichen mit geschuetztem Leerzeichen (U+00A0), wie bisher
+ * `Intl.NumberFormat('de-DE')`: EUR bleibt Byte fuer Byte gleich. Der Druck
+ * macht daraus ein normales Leerzeichen (`printableText`).
+ */
 export function euro(
   value: number,
   currencyCode: string | null | undefined,
 ): string {
-  return formatMoney(value, currencyOf(currencyCode));
+  return formatMoney(value, currencyOf(currencyCode)).replace(' ', '\u00a0');
 }
 
 /** „11.11.2026 14:05“ in der Zeitzone der Organisation. */

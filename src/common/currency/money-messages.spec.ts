@@ -4,7 +4,12 @@ import {
   blocksToText,
   receiptBlocks,
 } from '../../modules/receipts/receipt-blocks';
-import { receiptDocumentFromPayload } from '../../modules/receipts/receipt-document';
+import {
+  euro,
+  receiptDocumentFromPayload,
+} from '../../modules/receipts/receipt-document';
+import { shopMailAmount } from '../../modules/events/events-shop-checkout.controller';
+import { formatMoney as notificationAmount } from '../../modules/event-notifications/event-notification-mails';
 import { receiptTokenBlock } from '../../modules/print-jobs/receipt-tax.util';
 import { RefundsService } from '../../modules/refunds/refunds.service';
 import {
@@ -80,8 +85,9 @@ describe('Geld in Meldungen nach Organisationswaehrung', () => {
           receiptDocumentFromPayload(payload(currency), { showWaiter: false }),
         ),
       );
-    expect(text('CHF')).toContain('CHF 12.50');
-    expect(text()).toContain('12,50 €');
+    // Zahl und Zeichen mit U+00A0 (wie bisher Intl de-DE).
+    expect(text('CHF')).toContain('CHF\u00a012.50');
+    expect(text()).toContain('12,50\u00a0€');
   });
 
   it('Beleg: Waehrungscode und Definition im Druckauftrag kollidieren nicht', () => {
@@ -121,5 +127,24 @@ describe('Geld in Meldungen nach Organisationswaehrung', () => {
     expect(formatAmount(12.5, EUR)).toBe('12,50');
     expect(formatAmount(12.5, CHF)).toBe('12.50');
     expect(formatAmount(-1234.5, CHF)).toBe("-1'234.50");
+  });
+
+  it('EUR wie bisher Intl de-DE (U+00A0): digitaler Beleg, Shop-Bestaetigung, Veranstaltungs-Mails', () => {
+    const intl = (value: number) =>
+      new Intl.NumberFormat('de-DE', {
+        style: 'currency',
+        currency: 'EUR',
+      }).format(value);
+    for (const value of [0, 0.5, 12.5, -2, 1234.5, 1000000]) {
+      expect(euro(value, 'EUR')).toBe(intl(value));
+      expect(euro(value, null)).toBe(intl(value));
+      expect(shopMailAmount(value, 'EUR')).toBe(intl(value));
+      expect(notificationAmount(value, 'EUR')).toBe(intl(value));
+    }
+    expect(euro(12.5, 'CHF')).toBe('CHF\u00a012.50');
+    expect(shopMailAmount(1234.5, 'CHF')).toBe("CHF\u00a01'234.50");
+    // Gedruckt wird ein normales Leerzeichen.
+    expect(printableText(euro(12.5, 'EUR'))).toBe('12,50 EUR');
+    expect(printableText(euro(12.5, 'CHF'), 'CHF')).toBe('CHF 12.50');
   });
 });
