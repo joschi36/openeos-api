@@ -1,8 +1,9 @@
 # CHF support (Swiss organizations) — design
 
-Status: approved · 2026-12-05
+Status: proposal · pending maintainer review
 Repos: `openeos-api`, `openeos-web`, `openeos-shop`, `openeos-printer-agent`
-Reviews: conceptual review — findings folded in; owner decisions recorded
+Reviews: conceptual review — findings folded in; the choices below are the
+author's proposals, not yet reviewed or approved by the maintainers
 
 ## Intent
 
@@ -58,7 +59,7 @@ while seeing €. That inconsistency is fixed as part of this work.
 
 ## Approaches considered
 
-**Where currency definitions live** (decided: A)
+**Where currency definitions live** (proposed: A)
 
 - **A. One registry in the API, sent to clients.** Web and printer agent
   format with the descriptor they receive, EUR as fallback. *Picked:* single
@@ -69,13 +70,13 @@ while seeing €. That inconsistency is fixed as part of this work.
 - C. Currencies in a DB table. Editable without release, but currency
   properties practically never change — migrations and admin UI for nothing.
 
-**VAT rates** (decided: per-country DB table with validity dates, maintained
+**VAT rates** (proposed: per-country DB table with validity dates, maintained
 by OpenEOS). Rejected: per-org free entry (wrong rates end up on receipts),
 and country defaults + per-org overrides (most work, same risk).
 
-**Where the 5-Rappen difference is booked** (decided: rounding line on the
+**Where the 5-Rappen difference is booked** (proposed: rounding line on the
 order). Rejected: rounding only cash payments with the difference on the
-payment — the decision is that *all* CHF totals are rounded regardless of
+payment — the proposal is that *all* CHF totals are rounded regardless of
 payment method, so the order total itself must be rounded.
 
 ## Design
@@ -121,7 +122,7 @@ code instead of hardcoded EUR, so EUR dashboards are unchanged.
   currently does `toFixed(2).replace('.', ',') + ' €'` (~30 places in
   tokens, payments, refunds, waiters, products, catalog tools, email
   service). Log lines may use the ISO code.
-- **Currency follows the country** (decided): allowed currencies per
+- **Currency follows the country** (proposed): allowed currencies per
   country live next to the registry — `DE`, `AT` → `EUR`; `CH` → `CHF`;
   no country → `EUR`. Org admins can only pick an allowed currency (the
   web selector shows only those; with one option it is preselected and
@@ -186,7 +187,7 @@ customers is the **org currency**.
   split parts must be multiples of the step for CHF (POS input steps by
   0.05). Multi-order batches: each order is rounded on its own, so the sum
   is too (including the batch discount that is spread back over orders).
-  **Decided (2026-12-07): rounding stays per order.** A table paying several
+  **Proposed (2026-12-07): rounding stays per order.** A table paying several
   open orders together pays the sum of the rounded orders (20.92 + 3.42 →
   20.90 + 3.40 = 24.30, not 24.34 → 24.35). Each order is its own receipt,
   so the figures a guest sees always match; the till, quote and receipts
@@ -297,7 +298,7 @@ stays defined for a later reviewed row.
   writes an audit log entry. Order items keep their stored rate (history is
   untouched).
 
-### 4a. Country VAT rules (decided)
+### 4a. Country VAT rules (proposed)
 
 VAT is not only rates: the computation encodes German rules. Next to the
 rate table, a per-country rule set (code constant in the API, next to the
@@ -325,10 +326,10 @@ currency/country mapping):
 - Receipts of VAT-exempt orgs: § 19 UStG notice for DE and orgs without a
   country, no tax notice at all for CH, a neutral notice without German law
   for other countries.
-- Research approved by the product owner on 2026-12-05: CH rates and rules
-  are **active with the release** (no enable gate).
+- Proposed: CH rates and rules are **active with the release** (no enable
+  gate), pending maintainer review.
 
-### 4b. Swiss receipt content (decided exception to the deferral)
+### 4b. Swiss receipt content (proposed exception to the deferral)
 
 - The § 19 UStG notice (`receipt-tax.util.ts` `VAT_EXEMPT_NOTICE`, the
   built-in templates, `receipt-blocks.ts`) prints only for country DE.
@@ -429,7 +430,7 @@ currency/country mapping):
 
 ### 6d. "External" payment method (OPTIONAL — not in initial scope)
 
-Parked by the product owner: a direct TWINT integration may be built
+Parked: a direct TWINT integration may be built
 instead. Not part of the implementation plan for this design; kept here
 as the agreed fallback if TWINT integration doesn't happen. (It replaced
 the earlier idea of booking TWINT as cash, which would corrupt the
@@ -473,7 +474,7 @@ rounding switch.
 3. Web and shop: formatting, server-quoted totals, VAT from API, price
    steps, admin page.
 4. CHF orgs get rounding as soon as the API ships; CH VAT rates and rules
-   are active with the release (research approved 2026-12-05).
+   are active with the release.
 
 **Before-deploy checklist (from the final review, 2026-12-06):**
 
@@ -535,7 +536,7 @@ rounding switch.
   year) would need an event-level flag; not included.
 - Interface and receipts in German and English only (no French/Italian).
 - TWINT is not covered by this design. Options for later: a direct TWINT
-  integration (product owner's preference to evaluate) or the optional
+  integration (to be evaluated) or the optional
   "External" method (§6d, non-DE only). Until then, CH orgs have no clean
   way to book TWINT sales; booking them as cash corrupts the cashbook.
 
