@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
   Inject,
@@ -13,7 +14,12 @@ import {
   type OrganizationClosure,
 } from '../../common/organization-closure/organization-closure.service';
 import { InjectRepository } from '@nestjs/typeorm';
-import { CURRENCIES } from '../../common/currency';
+import {
+  CURRENCIES,
+  allowedCurrencies,
+  defaultCurrency,
+} from '../../common/currency';
+import { hasMoneyMovement } from '../organizations/money-movement';
 import { Repository, In, MoreThanOrEqual } from 'typeorm';
 import {
   Organization,
@@ -267,12 +273,20 @@ export class AdminService {
 
   /**
    * Waehrung setzen, auch abweichend vom Land (Super-Admin, mit Grund).
-   * `settings.currencyOverride` merkt sich das, damit die Pruefung gegen das
-   * Land fuer den Verein danach entfaellt.
+   * `settings.currencyOverride` merkt sich eine Abweichung vom Land, damit
+   * die Pruefung gegen das Land fuer den Verein danach entfaellt; die
+   * Vorgabe des Landes loescht den Merker wieder.
+   *
+   * - Deutsche Organisationen (auch ohne Land, wie ueberall Deutschland)
+   *   bleiben bei EUR: Cloud-TSE und DSFinV-K kennen keine andere Waehrung
+   *   (400 CURRENCY_NOT_ALLOWED).
+   * - Nach Geldbewegung nur mit `confirmMoneyMoved: true` (sonst 409
+   *   CURRENCY_LOCKED): alte Betraege erscheinen danach in der neuen
+   *   Waehrung. Die Bestaetigung steht im Admin-Protokoll.
    */
   async setOrganizationCurrency(
     orgId: string,
-    dto: { currency: string; reason: string },
+    dto: { currency: string; reason: string; confirmMoneyMoved?: boolean },
     adminUserId: string,
     ipAddress: string,
     userAgent?: string,
@@ -286,12 +300,43 @@ export class AdminService {
       });
     }
     const org = await this.getOrganization(orgId);
-    const before = { currency: org.settings?.currency ?? 'EUR' };
+    const german = (org.country || 'DE').trim().toUpperCase() === 'DE';
+    if (german && !allowedCurrencies('DE').includes(dto.currency)) {
+      throw new BadRequestException({
+        code: ErrorCodes.VALIDATION_ERROR,
+        reason: ErrorReasons.CURRENCY_NOT_ALLOWED,
+        message:
+          'Deutsche Organisationen rechnen in EUR (Cloud-TSE und DSFinV-K kennen keine andere Währung).',
+        params: {
+          currency: dto.currency,
+          country: org.country ?? null,
+          allowed: allowedCurrencies('DE'),
+        },
+      });
+    }
+    const current = org.settings?.currency ?? 'EUR';
+    const moneyMoved =
+      dto.currency !== current &&
+      (await hasMoneyMovement(this.organizationRepository.manager, orgId));
+    if (moneyMoved && dto.confirmMoneyMoved !== true) {
+      throw new ConflictException({
+        code: ErrorCodes.CONFLICT,
+        reason: ErrorReasons.CURRENCY_LOCKED,
+        message:
+          'In dieser Organisation wurde schon Geld bewegt. Bisherige Beträge erscheinen danach in der neuen Währung – zum Ändern confirmMoneyMoved: true mitschicken.',
+        params: { currency: current, requested: dto.currency },
+      });
+    }
+    const before = { currency: current };
+    const overrideBefore = org.settings?.currencyOverride === true;
+    // Die Vorgabe des Landes braucht keine Ausnahme mehr.
+    const override = dto.currency !== defaultCurrency(org.country);
+    const { currencyOverride: _previous, ...settings } = org.settings ?? {};
     org.settings = {
-      ...org.settings,
+      ...settings,
       currency: dto.currency,
-      currencyOverride: true,
-    };
+      ...(override ? { currencyOverride: true } : {}),
+    } as Organization['settings'];
     await this.organizationRepository.save(org);
 
     await this.createAuditLog(
@@ -300,7 +345,13 @@ export class AdminService {
       AdminAction.ORGANIZATION_CURRENCY_OVERRIDE,
       'organization',
       orgId,
-      { before, after: { currency: dto.currency } },
+      {
+        before,
+        after: { currency: dto.currency },
+        currencyOverride: { before: overrideBefore, after: override },
+        moneyMoved,
+        ...(moneyMoved ? { confirmMoneyMoved: true } : {}),
+      },
       ipAddress,
       userAgent,
       dto.reason,

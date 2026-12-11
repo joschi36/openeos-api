@@ -183,7 +183,7 @@ export class AdminController {
   @ApiOperation({
     summary: 'Set the currency of an organization (override, logged)',
     description:
-      'Nur Support (Super-Admin). Setzt eine beliebige unterstützte Währung, auch abweichend vom Land und auch nach Geldbewegung; steht mit Grund im Admin-Protokoll (organization_currency_override). Danach entfällt für den Verein die Prüfung gegen das Land.',
+      'Nur Support (Super-Admin). Setzt eine unterstützte Währung, auch abweichend vom Land; steht mit Grund im Admin-Protokoll (organization_currency_override). Deutsche Organisationen (auch ohne Land) bleiben bei EUR, weil Cloud-TSE und DSFinV-K keine andere Währung kennen (400 CURRENCY_NOT_ALLOWED). Nach Geldbewegung nur mit `confirmMoneyMoved: true` (sonst 409 CURRENCY_LOCKED); die Bestätigung steht im Protokoll. Weicht die Währung vom Land ab, entfällt für den Verein danach die Prüfung gegen das Land; die Vorgabe des Landes hebt diese Ausnahme wieder auf.',
   })
   async setOrganizationCurrency(
     @Param('id', ParseUUIDPipe) id: string,

@@ -337,4 +337,13 @@ export class SetOrganizationCurrencyAdminDto {
   @MinLength(5)
   @MaxLength(500)
   reason: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'Pflicht (`true`), wenn in der Organisation schon Geld bewegt wurde: bisherige Beträge erscheinen danach in der neuen Währung. Ohne: 409 CURRENCY_LOCKED. Steht im Admin-Protokoll.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  confirmMoneyMoved?: boolean;
 }

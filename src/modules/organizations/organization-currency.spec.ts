@@ -208,15 +208,27 @@ describe('OrganizationsService.update: currency rules', () => {
 });
 
 describe('AdminService.setOrganizationCurrency (super-admin override)', () => {
-  function adminService() {
+  function adminService(
+    opts: {
+      country?: string | null;
+      settings?: Record<string, unknown>;
+      moved?: boolean;
+    } = {},
+  ) {
     const organization = {
       id: ORG_ID,
-      country: 'DE',
-      settings: { currency: 'EUR' },
+      country: opts.country === undefined ? 'LI' : opts.country,
+      settings: opts.settings ?? { currency: 'EUR' },
     } as unknown as Organization;
+    const query = jest.fn((sql: string) =>
+      Promise.resolve(
+        sql.includes('AS moved') ? [{ moved: opts.moved === true }] : [],
+      ),
+    );
     const organizationRepository = {
       findOne: jest.fn(() => Promise.resolve(organization)),
       save: jest.fn((e: unknown) => Promise.resolve(e)),
+      manager: { query },
     };
     const auditLogRepository = {
       create: jest.fn((e: object) => e),
@@ -236,10 +248,22 @@ describe('AdminService.setOrganizationCurrency (super-admin override)', () => {
       gateway as never,
       {} as never,
     );
-    return { service, organizationRepository, auditLogRepository };
+    return { service, organizationRepository, auditLogRepository, query };
   }
 
-  it('sets any registry currency, flags the override and writes an admin audit log entry', async () => {
+  const set = (
+    service: AdminService,
+    dto: { currency: string; confirmMoneyMoved?: boolean },
+  ) =>
+    service.setOrganizationCurrency(
+      ORG_ID,
+      { reason: 'Antrag per E-Mail', ...dto },
+      'admin-1',
+      '203.0.113.1',
+      'jest',
+    );
+
+  it('sets a registry currency off the country (Liechtenstein: CHF), flags the override and writes an admin audit log entry', async () => {
     const { service, organizationRepository, auditLogRepository } =
       adminService();
     await service.setOrganizationCurrency(
@@ -266,12 +290,99 @@ describe('AdminService.setOrganizationCurrency (super-admin override)', () => {
         details: expect.objectContaining({
           before: { currency: 'EUR' },
           after: { currency: 'CHF' },
+          currencyOverride: { before: false, after: true },
+          moneyMoved: false,
         }),
       }),
     );
     expect(AdminAction.ORGANIZATION_CURRENCY_OVERRIDE).toBe(
       'organization_currency_override',
     );
+  });
+
+  it('rejects any currency but EUR for a German organization (400 CURRENCY_NOT_ALLOWED)', async () => {
+    for (const country of ['DE', 'de', null]) {
+      const { service, organizationRepository, auditLogRepository } =
+        adminService({ country });
+      const error: unknown = await set(service, { currency: 'CHF' }).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(reasonOf(error)).toBe(ErrorReasons.CURRENCY_NOT_ALLOWED);
+      expect(organizationRepository.save).not.toHaveBeenCalled();
+      expect(auditLogRepository.save).not.toHaveBeenCalled();
+    }
+  });
+
+  it('German organization: EUR stays possible and clears a stale override', async () => {
+    const { service, organizationRepository } = adminService({
+      country: 'DE',
+      settings: { currency: 'EUR', currencyOverride: true, vatExempt: false },
+    });
+    await set(service, { currency: 'EUR' });
+    const saved = organizationRepository.save.mock.calls[0][0] as Organization;
+    expect(saved.settings).toEqual({ currency: 'EUR', vatExempt: false });
+  });
+
+  it('after money movement: 409 CURRENCY_LOCKED without confirmMoneyMoved, nothing written', async () => {
+    const { service, organizationRepository, auditLogRepository, query } =
+      adminService({ moved: true });
+    const error: unknown = await set(service, { currency: 'CHF' }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(reasonOf(error)).toBe(ErrorReasons.CURRENCY_LOCKED);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('AS moved'), [
+      ORG_ID,
+    ]);
+    expect(organizationRepository.save).not.toHaveBeenCalled();
+    expect(auditLogRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('after money movement: with confirmMoneyMoved the change is made and the confirmation logged', async () => {
+    const { service, organizationRepository, auditLogRepository } =
+      adminService({ moved: true });
+    await set(service, { currency: 'CHF', confirmMoneyMoved: true });
+    expect(organizationRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({ currency: 'CHF' }),
+      }),
+    );
+    expect(auditLogRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          moneyMoved: true,
+          confirmMoneyMoved: true,
+        }),
+      }),
+    );
+  });
+
+  it('the country default clears the override flag', async () => {
+    const { service, organizationRepository, auditLogRepository } =
+      adminService({
+        country: 'CH',
+        settings: { currency: 'EUR', currencyOverride: true },
+      });
+    await set(service, { currency: 'CHF' });
+    const saved = organizationRepository.save.mock.calls[0][0] as Organization;
+    expect(saved.settings).toEqual({ currency: 'CHF' });
+    expect(auditLogRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          currencyOverride: { before: true, after: false },
+        }),
+      }),
+    );
+  });
+
+  it('does not look at money movement when the currency stays the same', async () => {
+    const { service, query } = adminService({
+      settings: { currency: 'CHF' },
+      moved: true,
+    });
+    await expect(set(service, { currency: 'CHF' })).resolves.toBeDefined();
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('rejects codes outside the registry', async () => {

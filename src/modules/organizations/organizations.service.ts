@@ -45,6 +45,7 @@ import {
   stripModeSettings,
 } from '../../common/utils/operating-mode.util';
 import { recordInitialCountry } from './country/country.writes';
+import { hasMoneyMovement } from './money-movement';
 import { allowedCurrencies, defaultCurrency } from '../../common/currency';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { ConfigService } from '@nestjs/config';
@@ -101,29 +102,7 @@ export class OrganizationsService {
     organizationId: string,
     manager?: EntityManager,
   ): Promise<boolean> {
-    const rows = await (manager ?? this.dataSource).query<{ moved: boolean }[]>(
-      `SELECT (
-         EXISTS (
-           SELECT 1 FROM payments p
-             JOIN orders o ON o.id = p.order_id
-            WHERE o.organization_id = $1
-              AND p.payment_method NOT IN ('test_cash', 'test_card')
-         )
-         OR EXISTS (
-           SELECT 1 FROM token_transactions
-            WHERE organization_id = $1 AND is_test = false
-         )
-         OR EXISTS (
-           SELECT 1 FROM pfand_returns
-            WHERE organization_id = $1 AND is_test = false
-         )
-         OR EXISTS (
-           SELECT 1 FROM cashbook_entries WHERE organization_id = $1
-         )
-       ) AS moved`,
-      [organizationId],
-    );
-    return rows[0]?.moved === true;
+    return hasMoneyMovement(manager ?? this.dataSource, organizationId);
   }
 
   private currencyNotAllowed(
