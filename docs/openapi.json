@@ -1595,7 +1595,7 @@
     },
     "/api/organizations/{organizationId}/tax-rates": {
       "get": {
-        "description": "Die Saetze, die die Organisation heute fuehren darf (Land, Steuerstatus, Gueltigkeit): `{ data: [{ rate, labelKey }] }`. Mitglieder der Organisation.",
+        "description": "Die Saetze, die die Organisation heute fuehren darf (Land, Steuerstatus, Gueltigkeit): `{ data: [{ rate, labelKey }] }`; steuerbefreite Organisationen und ein unbekanntes Land nur 0. Mit `scope=country` die heute gueltigen Saetze des Landes unabhaengig vom Steuerstatus (leer ohne bzw. mit unbekanntem Land). Mitglieder der Organisation.",
         "operationId": "taxRates_list",
         "parameters": [
           {
@@ -1604,6 +1604,18 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "description": "`country`: alle heute gültigen Sätze des Landes, unabhängig vom Steuerstatus — z. B. für den Hinweis beim Wechsel von steuerbefreit zu steuerpflichtig. Ohne: die Sätze, die die Organisation heute wählen darf.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "country"
+              ]
             }
           }
         ],
@@ -2118,7 +2130,7 @@
     },
     "/api/organizations/{id}": {
       "get": {
-        "description": "Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation. Scope `read`; ein Token sieht nur seine eigene Organisation.",
+        "description": "Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation, dazu abgeleitete Felder wie die Währungsdefinition (`currency`) und `capabilities`: was dieser API-Stand kann (`currency`, `tax-rates`, …; Clients nutzen neue Felder und Endpunkte erst, wenn die Fähigkeit dort steht). Scope `read`; ein Token sieht nur seine eigene Organisation.",
         "operationId": "getOrganization",
         "parameters": [
           {
@@ -3590,6 +3602,7 @@
     },
     "/api/device-api/organization": {
       "get": {
+        "description": "Name, Einstellungen und abgeleitete Felder wie jede Organisations-Antwort, dazu die heute wählbaren Steuersätze (`taxRates`), die Währungsdefinition (`currency`) und `capabilities`: was dieser API-Stand kann (`currency`, `tax-rates`, …). Die Kasse nutzt neue Felder und Endpunkte erst, wenn die Fähigkeit dort steht.",
         "operationId": "deviceApi_getOrganization",
         "parameters": [
           {

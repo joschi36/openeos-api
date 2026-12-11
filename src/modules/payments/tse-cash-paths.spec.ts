@@ -327,6 +327,12 @@ describe('Alle Funktionen in Deutschland ohne TSE — Kasse (DeviceApiController
     const { data } = await controller.getOrganization(device);
     expect(data).toMatchObject({ tseActive: true, cashAllowed: true });
   });
+
+  it('GET /device-api/organization: lists the API capabilities for the till', async () => {
+    const { controller } = setup('de_new');
+    const { data } = await controller.getOrganization(device);
+    expect(data.capabilities).toEqual(['currency', 'tax-rates']);
+  });
 });
 
 describe('Alle Funktionen in Deutschland ohne TSE — Sammelzahlung (PaymentsBatchService)', () => {

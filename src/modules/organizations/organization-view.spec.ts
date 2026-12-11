@@ -83,6 +83,7 @@ const DERIVED = {
     serialNumber: 'ab'.repeat(32),
     clientId: 'OEOS-05E0C31E9B3A',
   },
+  capabilities: ['currency', 'tax-rates'],
 };
 
 describe('OrganizationViewService', () => {
@@ -164,6 +165,23 @@ describe('OrganizationViewService currency', () => {
     delete (org.settings as { currency?: string }).currency;
     const view = await new OrganizationViewService().view(org);
     expect(view.currency.code).toBe('EUR');
+  });
+});
+
+describe('OrganizationViewService capabilities', () => {
+  it('view() and derived() list what this API can do (currency, tax-rates)', async () => {
+    const service = new OrganizationViewService();
+    const org = germanWithTse();
+    const view = await service.view(org);
+    const derived = await service.derived(org);
+    expect(view.capabilities).toEqual(['currency', 'tax-rates']);
+    expect(derived.capabilities).toEqual(['currency', 'tax-rates']);
+    // Jede Antwort eine eigene Liste (nie die Konstante selbst).
+    view.capabilities.push('x' as never);
+    expect((await service.view(org)).capabilities).toEqual([
+      'currency',
+      'tax-rates',
+    ]);
   });
 });
 

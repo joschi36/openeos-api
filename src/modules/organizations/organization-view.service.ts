@@ -17,6 +17,7 @@ import {
 } from '../tax-rates/tax-rates.service';
 import { TseStatusService, type TseSummary } from '../tse/tse-status.service';
 import { withoutHiddenOrganizationFields } from './organization-hidden-fields';
+import { API_CAPABILITIES, type ApiCapability } from './api-capabilities';
 
 /** Was die Ansicht von einer Organisation braucht. */
 export type OrganizationLike = OperatingModeOrg &
@@ -28,13 +29,16 @@ export type OrganizationLike = OperatingModeOrg &
  * (`operatingMode`, `operatingModeLegacy`, `operatingModeSince`), `tseActive`,
  * `cashAllowed`, `pricesVisible` (operating-mode.util.ts) und die Cloud-TSE
  * (`tse: { available, integrationEnabled, active, state, serialNumber,
- * clientId }`, Cloud-TSE-Plan §8).
+ * clientId }`, Cloud-TSE-Plan §8), die Waehrung (`currency`) und die
+ * Faehigkeiten dieses API-Stands (`capabilities`, api-capabilities.ts).
  */
 export type OrganizationView<T extends OrganizationLike = Organization> = T &
   OperatingModeView & {
     tse: TseSummary | null;
     /** Aufgeloeste Waehrungsdefinition (Code, Symbol, Format, Rundung). */
     currency: CurrencyDefinition;
+    /** Faehigkeiten dieses API-Stands (`API_CAPABILITIES`). */
+    capabilities: ApiCapability[];
     /**
      * Nur bei geloeschten Organisationen: bis zur endgueltigen Loeschung
      * nur noch lesend nutzbar (AGB 10.4), sonst `null`.
@@ -175,6 +179,7 @@ export class OrganizationViewService {
 type DerivedFields = OperatingModeView & {
   tse: TseSummary | null;
   currency: CurrencyDefinition;
+  capabilities: ApiCapability[];
 };
 
 function derivedFields(
@@ -185,6 +190,7 @@ function derivedFields(
     ...operatingModeView(organization),
     tse,
     currency: orgCurrency(organization),
+    capabilities: [...API_CAPABILITIES],
   };
 }
 

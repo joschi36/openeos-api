@@ -248,7 +248,11 @@ export class DeviceApiController {
 
   @DeviceCapability(DeviceCapabilityName.ORGANIZATION)
   @Get('organization')
-  @ApiOperation({ summary: 'Get organization info and settings for device' })
+  @ApiOperation({
+    summary: 'Get organization info and settings for device',
+    description:
+      'Name, Einstellungen und abgeleitete Felder wie jede Organisations-Antwort, dazu die heute wählbaren Steuersätze (`taxRates`), die Währungsdefinition (`currency`) und `capabilities`: was dieser API-Stand kann (`currency`, `tax-rates`, …). Die Kasse nutzt neue Felder und Endpunkte erst, wenn die Fähigkeit dort steht.',
+  })
   async getOrganization(@CurrentDevice() device: Device) {
     const organizationId = requireOrganization(device);
     const organization = await this.organizationRepository.findOne({
@@ -272,8 +276,9 @@ export class DeviceApiController {
         // Abgeleitete Felder wie jede Organisations-Antwort
         // (OrganizationViewService): country, operatingMode,
         // operatingModeLegacy, operatingModeSince, tseActive, cashAllowed,
-        // pricesVisible, tse. Die Kasse richtet Preise, Zahlarten und
-        // Abschluss danach; der Server prueft jede Zahlung trotzdem selbst.
+        // pricesVisible, tse, currency, capabilities, taxRates. Die Kasse
+        // richtet Preise, Zahlarten und Abschluss danach; der Server
+        // prueft jede Zahlung trotzdem selbst.
         ...(await this.organizationView.derived(organization)),
       },
     };

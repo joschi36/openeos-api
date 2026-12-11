@@ -92,7 +92,7 @@ export class OrganizationsController {
     operationId: 'getOrganization',
     summary: 'Organisation abrufen',
     description:
-      'Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation. Scope `read`; ein Token sieht nur seine eigene Organisation.',
+      'Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation, dazu abgeleitete Felder wie die Währungsdefinition (`currency`) und `capabilities`: was dieser API-Stand kann (`currency`, `tax-rates`, …; Clients nutzen neue Felder und Endpunkte erst, wenn die Fähigkeit dort steht). Scope `read`; ein Token sieht nur seine eigene Organisation.',
   })
   @ApiParam({ name: 'id', description: 'ID der Organisation', format: 'uuid' })
   async findOne(
@@ -102,7 +102,8 @@ export class OrganizationsController {
     const organization = await this.organizationsService.findOne(id, user);
     const usage = await this.organizationsService.memberUsage(organization);
     // Abgeleitete Felder (Betriebsart, tseActive, cashAllowed,
-    // pricesVisible, tse) wie jede Organisations-Antwort, dazu die Plaetze.
+    // pricesVisible, tse, currency, capabilities) wie jede
+    // Organisations-Antwort, dazu die Plaetze.
     return {
       data: { ...(await this.organizationView.view(organization)), ...usage },
     };

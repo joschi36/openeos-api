@@ -120,7 +120,7 @@
     },
     "/api/organizations/{id}": {
       "get": {
-        "description": "Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation. Scope `read`; ein Token sieht nur seine eigene Organisation.",
+        "description": "Liefert Stammdaten, Einstellungen und freigeschaltete Module der Organisation, dazu abgeleitete Felder wie die Währungsdefinition (`currency`) und `capabilities`: was dieser API-Stand kann (`currency`, `tax-rates`, …; Clients nutzen neue Felder und Endpunkte erst, wenn die Fähigkeit dort steht). Scope `read`; ein Token sieht nur seine eigene Organisation.",
         "operationId": "getOrganization",
         "parameters": [
           {
