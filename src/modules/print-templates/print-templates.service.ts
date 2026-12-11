@@ -25,6 +25,7 @@ import {
 import { CreatePrintTemplateDto, UpdatePrintTemplateDto } from './dto';
 import { GatewayService } from '../gateway/gateway.service';
 import { agentTemplateMap } from '../print-jobs/builtin-templates';
+import { orgCurrency } from '../../common/currency';
 
 @Injectable()
 export class PrintTemplatesService {
@@ -48,12 +49,18 @@ export class PrintTemplatesService {
       });
       const organization = await this.printTemplateRepository.manager.findOne(
         Organization,
-        { where: { id: organizationId }, select: ['id', 'country'] },
+        {
+          where: { id: organizationId },
+          select: ['id', 'country', 'settings'],
+        },
       );
       // Wie GET /device-api/templates: mit TSE-Block, Zahlart-Anzeigename
       // und den mitgelieferten Vorlagen (sonst fehlte eigenen Bons bis zum
       // Neustart des Agenten der TSE-Block).
-      const templates = agentTemplateMap(all, organization?.country);
+      const templates = agentTemplateMap(all, {
+        country: organization?.country,
+        currency: orgCurrency(organization).code,
+      });
       this.gatewayService.pushTemplatesToAgents(organizationId, templates);
     } catch (err) {
       this.logger.warn(

@@ -1200,16 +1200,38 @@ export function withoutGuessedTaxRate(
   );
 }
 
+/** Organisation, fuer die `agentTemplateMap` die Vorlagen ausliefert. */
+export interface TemplateOrganization {
+  /** Land der Organisation (Schweiz: kein geratener Satz von 19 %). */
+  country?: string | null;
+  /** Waehrungscode der Organisation (`orgCurrency(org).code`). */
+  currency: string;
+}
+
+/** Waehrung, in der eigene Vorlagen genau wie bisher hinausgehen. */
+const UNPATCHED_CURRENCY = 'EUR';
+
 /**
- * Alle Korrekturen eigener Vorlagen beim Versand an den Agenten; die
- * MWST-Nummer (Schweiz, Art. 26 MWSTG) nur auf dem Kassenbon. Eine
- * Vorlage, die sich nicht sicher anpassen laesst, geht unveraendert raus.
+ * Eigene Vorlage beim Versand an den Agenten. EUR-Organisationen bekommen
+ * sie genau wie bisher (nur Zahlart als Anzeigename): Rundung ist dort
+ * immer 0, „MwSt“ bleibt, eine MWST-Nummer gibt es nicht, und eine
+ * umgeschriebene Vorlage, die im Agenten nicht mehr rendert, darf einen
+ * deutschen Verein nicht ohne Beleg lassen (§ 146a Abs. 2 AO).
+ *
+ * Andere Waehrungen (CHF): alle Korrekturen — Waehrung des Auftrags,
+ * Rundungszeile, „MWST“, die MWST-Nummer (Art. 26 MWSTG) nur auf dem
+ * Kassenbon, kein geratener Satz von 19 %. Eine Vorlage, die sich nicht
+ * sicher anpassen laesst, geht unveraendert raus.
  */
 function patchOwnTemplate(
   type: string,
   source: string,
-  country: string | null | undefined,
+  organization: TemplateOrganization,
 ): string {
+  if (organization.currency.toUpperCase() === UNPATCHED_CURRENCY) {
+    return withPaymentLabel(source);
+  }
+  const country = organization.country;
   try {
     let patched = withRoundingRow(withTaxLabel(withPaymentLabel(source)));
     if (type === RECEIPT_TEMPLATE) patched = withVatNumber(patched);
@@ -1279,26 +1301,26 @@ Storniert: {{ created_at|strftime("%d.%m.%Y %H:%M") }}
  * Jinja2-Quelltext (Designer: `generatedTemplate`), Zahlart als
  * Anzeigename, Bons mit TSE-Block; mitgelieferte Vorlagen, wo die
  * Organisation keine eigene hat (aeltere Agenten kennen sie bzw. den
- * TSE-Block noch nicht, z. B. `pfand_return_receipt`).
+ * TSE-Block noch nicht, z. B. `pfand_return_receipt`). Eigene Vorlagen
+ * einer EUR-Organisation gehen genau wie bisher hinaus (`patchOwnTemplate`).
  */
 export function agentTemplateMap(
   templates: { type: string; template: unknown }[],
-  /** Land der Organisation (Schweiz: kein geratener Satz von 19 %). */
-  country: string | null | undefined,
+  organization: TemplateOrganization,
 ): Record<string, string> {
   const templateMap: Record<string, string> = {};
   for (const t of templates) {
     const tpl = t.template as { generatedTemplate?: string } | string | null;
     // Zahlart als Anzeigename („Bar“) statt Rohwert („cash“), auch in
-    // Vorlagen aus der Zeit vor `payment_label`; Waehrung des Auftrags,
-    // Rundungszeile und „MWST“ (Schweiz) wie in den mitgelieferten.
+    // Vorlagen aus der Zeit vor `payment_label`; ausser bei EUR Waehrung
+    // des Auftrags, Rundungszeile und „MWST“ wie in den mitgelieferten.
     if (typeof tpl === 'string') {
-      templateMap[t.type] = patchOwnTemplate(t.type, tpl, country);
+      templateMap[t.type] = patchOwnTemplate(t.type, tpl, organization);
     } else if (tpl && typeof tpl.generatedTemplate === 'string') {
       templateMap[t.type] = patchOwnTemplate(
         t.type,
         tpl.generatedTemplate,
-        country,
+        organization,
       );
     }
     // sonst: Agent nimmt seine eigene Vorlage dieses Typs.

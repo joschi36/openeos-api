@@ -403,11 +403,24 @@ currency/country mapping):
   guarded with `{% if '<name>' is filter %}` directly around the call.
 - Built-in templates mirror the API's (incl. the `Rundung` line).
 - **Org-designed templates** (my call): layouts built in the web template
-  editor are stored as `generatedTemplate` and sent unchanged via
+  editor are stored as `generatedTemplate` and sent via
   `agentTemplateMap`; they call `|currency` without argument and have no
   `Rundung` line. Fix at send time in the API, the same way
   `withPaymentLabel`/`withTseBlock` already patch templates: inject the
-  `currency.ascii` argument and the `Rundung` row before the total. Also
+  `currency.ascii` argument and the `Rundung` row before the total (plus
+  `MWST`, the MWST number on the receipt and no guessed 19 % rate).
+  **Only for non-EUR organizations** (review of #224, finding 3):
+  `agentTemplateMap(templates, { country, currency })` sends the
+  templates of an EUR organization exactly as before (`withPaymentLabel`,
+  `withTseBlock` on receipts), so a German club never gets a rewritten
+  template that might fail to render (receipt obligation, § 146a Abs. 2
+  AO). For EUR the patches would change nothing printed anyway (rounding
+  0, `MwSt`, no MWST number). Specs pin this byte for byte against what
+  dev serves, for the built-ins and for designer templates generated with
+  `template-generator.ts` (old and new layout,
+  `print-jobs/testing/designer-templates.fixture.json`); rendering those
+  fixtures (EUR before/after, CHF at 32/42/48 columns) belongs in the
+  printer agent's golden tests, the API has no Jinja2 renderer. Also
   update `template-generator.ts` so newly saved layouts include both. No
   data migration.
 
@@ -492,10 +505,11 @@ rounding switch.
 - Run the currency-alignment migration's dry list first: orgs whose
   effective currency would change, and which of them already have money
   movement (the migration skips and logs those — decide each by hand).
-- Sweep all stored org-designed templates (`generatedTemplate`) through
-  the send-time patch and *render* them (not just compile — some failures
-  only show at render time) with the printer agent's Jinja
-  engine; fix any that fail before deploy.
+- Sweep the stored org-designed templates (`generatedTemplate`) of
+  **non-EUR organizations** through the send-time patch and *render*
+  them (not just compile — some failures only show at render time) with
+  the printer agent's Jinja engine; fix any that fail before deploy. EUR
+  organizations get their templates unchanged (§6), nothing to sweep.
 - The new partial index on `payments.provider_transaction_id` is a plain
   `CREATE INDEX` — deploy off-hours (or switch to `CONCURRENTLY`).
 - Staging/scratch databases that ran the earlier migration names must be

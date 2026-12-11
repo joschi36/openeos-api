@@ -439,9 +439,12 @@ export class PrintJobsService {
     });
     const organization = await this.printTemplateRepository.manager.findOne(
       Organization,
-      { where: { id: organizationId }, select: ['id', 'country'] },
+      { where: { id: organizationId }, select: ['id', 'country', 'settings'] },
     );
-    return agentTemplateMap(templates, organization?.country);
+    return agentTemplateMap(templates, {
+      country: organization?.country,
+      currency: orgCurrency(organization).code,
+    });
   }
 
   // Methods for printer agents

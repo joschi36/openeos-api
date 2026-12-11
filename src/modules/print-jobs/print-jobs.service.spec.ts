@@ -4,6 +4,8 @@ import {
   PrintJobStatus,
 } from '../../database/entities/print-job.entity';
 import { User } from '../../database/entities/user.entity';
+import { Organization } from '../../database/entities/organization.entity';
+import { withPaymentLabel, withTseBlock } from './builtin-templates';
 import { fakeReferenceDb } from '../../common/utils/organization-references.fake-spec';
 import {
   PrintJobsService,
@@ -630,5 +632,64 @@ describe('PrintJobsService.retry — limit', () => {
       (error as { getResponse: () => { params: unknown } }).getResponse()
         .params,
     ).toEqual({ max: 3 });
+  });
+});
+
+/*
+ * Finding 3 (Review #224): Vorlagen fuer die Agenten. Eigene Vorlagen einer
+ * EUR-Organisation gehen wie bisher hinaus, nur CHF wird angepasst.
+ */
+describe('PrintJobsService.agentTemplates', () => {
+  const designed = {
+    type: 'receipt',
+    template: {
+      generatedTemplate:
+        'Zahlungsart: {{ payment_method }}\n<<BOLD>>GESAMT {{ total|currency }}<</BOLD>>\n<<CUT>>',
+    },
+  };
+
+  function serviceFor(org: Record<string, unknown> | null) {
+    const findOne = jest.fn(() => Promise.resolve(org));
+    const printTemplateRepository = {
+      find: jest.fn(() => Promise.resolve([designed])),
+      manager: { findOne },
+    };
+    const service = new PrintJobsService(
+      {} as never,
+      {} as never,
+      printTemplateRepository as never,
+      {} as never,
+      {} as never,
+    );
+    return { service, findOne };
+  }
+
+  it.each([
+    ['DE without stored currency', { id: ORG, country: 'DE', settings: {} }],
+    ['DE with EUR', { id: ORG, country: 'DE', settings: { currency: 'EUR' } }],
+    ['no organization found', null],
+  ])('%s: own receipt exactly as on dev', async (_case, org) => {
+    const { service, findOne } = serviceFor(org);
+    const map = await service.agentTemplates(ORG);
+    expect(map.receipt).toBe(
+      withTseBlock(withPaymentLabel(designed.template.generatedTemplate)),
+    );
+    expect(findOne).toHaveBeenCalledWith(Organization, {
+      where: { id: ORG },
+      select: ['id', 'country', 'settings'],
+    });
+  });
+
+  it('CHF organization: the own receipt gets the Swiss patches', async () => {
+    const { service } = serviceFor({
+      id: ORG,
+      country: 'CH',
+      settings: { currency: 'CHF' },
+    });
+    const map = await service.agentTemplates(ORG);
+    expect(map.receipt).toContain(
+      'GESAMT {{ total|currency(currency.ascii) }}',
+    );
+    expect(map.receipt).toContain('Rundung:');
   });
 });

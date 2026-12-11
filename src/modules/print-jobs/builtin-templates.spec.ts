@@ -12,6 +12,7 @@ import {
   CURRENCY_DEFAULT,
   agentTemplateMap,
   withCurrency,
+  withPaymentLabel,
   withRoundingRow,
   withTaxLabel,
   withTseBlock,
@@ -19,6 +20,12 @@ import {
   withoutGuessedTaxRate,
   VAT_NUMBER_LINE,
 } from './builtin-templates';
+import designerFixtures from './testing/designer-templates.fixture.json';
+
+/** Deutsche Organisation (EUR): eigene Vorlagen gehen wie bisher hinaus. */
+const DE_EUR = { country: 'DE', currency: 'EUR' };
+/** Schweizer Organisation (CHF): eigene Vorlagen werden angepasst. */
+const CH_CHF = { country: 'CH', currency: 'CHF' };
 
 describe('builtin print templates and the Cloud-TSE block', () => {
   it('serves receipt and refund receipt with the TSE block', () => {
@@ -46,7 +53,9 @@ describe('builtin print templates and the Cloud-TSE block', () => {
     expect(source).toContain('Kasse / Schichtleitung');
     expect(source).toContain('{% if signatures|default(true) %}');
     expect(source.trimEnd().endsWith('<<CUT>>')).toBe(true);
-    expect(agentTemplateMap([], 'DE')[WAITER_SETTLEMENT_TEMPLATE]).toBe(source);
+    expect(agentTemplateMap([], DE_EUR)[WAITER_SETTLEMENT_TEMPLATE]).toBe(
+      source,
+    );
   });
 
   it('serves the hospitality receipt, rendering the block list', () => {
@@ -68,7 +77,7 @@ describe('builtin print templates and the Cloud-TSE block', () => {
     }
     expect(source).toContain('wordwrap(cols, true, "\\n")');
     expect(source.trimEnd().endsWith('<<CUT>>')).toBe(true);
-    expect(agentTemplateMap([], 'DE')[HOSPITALITY_RECEIPT_TEMPLATE]).toBe(
+    expect(agentTemplateMap([], DE_EUR)[HOSPITALITY_RECEIPT_TEMPLATE]).toBe(
       source,
     );
   });
@@ -190,7 +199,7 @@ describe('builtin print templates and the Cloud-TSE block', () => {
           template: { generatedTemplate: 'Bon {{ payment_method }}\n<<CUT>>' },
         },
       ],
-      'DE',
+      DE_EUR,
     );
     expect(map[PFAND_RETURN_RECEIPT_TEMPLATE]).toBe(
       BUILTIN_PRINT_TEMPLATES[PFAND_RETURN_RECEIPT_TEMPLATE],
@@ -564,7 +573,7 @@ describe('org-designed templates are patched at send time', () => {
         },
         { type: ORDER_TICKET_TEMPLATE, template: designed },
       ],
-      'DE',
+      CH_CHF,
     );
     const receipt = map[RECEIPT_TEMPLATE];
     expect(receipt.startsWith(`${CURRENCY_DEFAULT}\n`)).toBe(true);
@@ -585,7 +594,7 @@ describe('org-designed templates are patched at send time', () => {
         { type: ORDER_TICKET_TEMPLATE, template: ticket },
         { type: RECEIPT_TEMPLATE, template: receipt },
       ],
-      'DE',
+      CH_CHF,
     );
     expect(again[ORDER_TICKET_TEMPLATE]).toBe(ticket);
     expect(again[RECEIPT_TEMPLATE]).toBe(receipt);
@@ -680,11 +689,11 @@ describe('org-template patches leave what they cannot safely patch', () => {
   it('never throws: broken templates go out unpatched where unsafe', () => {
     const broken = '{{ total|currency\n{% if x %}\n<<CUT>>';
     expect(() =>
-      agentTemplateMap([{ type: RECEIPT_TEMPLATE, template: broken }], 'CH'),
+      agentTemplateMap([{ type: RECEIPT_TEMPLATE, template: broken }], CH_CHF),
     ).not.toThrow();
     const map = agentTemplateMap(
       [{ type: RECEIPT_TEMPLATE, template: broken }],
-      'CH',
+      CH_CHF,
     );
     // Der offene Ausdruck bleibt, wie er ist.
     expect(map[RECEIPT_TEMPLATE]).toContain('{{ total|currency\n');
@@ -719,7 +728,7 @@ describe('legacy tax_rate default in org templates', () => {
     // Im Versand an den Agenten auch.
     const map = agentTemplateMap(
       [{ type: RECEIPT_TEMPLATE, template: legacy }],
-      'CH',
+      CH_CHF,
     );
     expect(map[RECEIPT_TEMPLATE]).not.toMatch(/default\(\s*["']?19/);
   });
@@ -737,8 +746,123 @@ describe('legacy tax_rate default in org templates', () => {
     expect(withoutGuessedTaxRate(legacy, null)).toBe(legacy);
     const map = agentTemplateMap(
       [{ type: RECEIPT_TEMPLATE, template: legacy }],
-      'DE',
+      DE_EUR,
     );
     expect(map[RECEIPT_TEMPLATE]).toContain('tax_rate|default("19")');
+  });
+});
+
+/*
+ * Finding 3 (Review #224): eigene Vorlagen einer EUR-Organisation gehen
+ * genau so an den Agenten wie bisher — keine Umschreibung zur Druckzeit.
+ * Erwartet ist, was `agentTemplateMap` auf dev fuer dieselbe Vorlage
+ * ausliefert (`devServed`, mit dem Code von dev erzeugt; Designer-Vorlagen
+ * aus `template-generator.ts` von openeos-web, alter und neuer Aufbau).
+ * Ein Renderer fuer Jinja2 fehlt hier; die gerenderten Belege prueft der
+ * Drucker-Agent mit denselben Vorlagen.
+ */
+describe('EUR organizations: own templates go out exactly as on dev', () => {
+  type Fixture = {
+    name: string;
+    type: string;
+    form: 'generated' | 'string';
+    source: string;
+    devServed: string;
+  };
+  const fixtures = designerFixtures.templates as Fixture[];
+  const stored = (f: Fixture) =>
+    f.form === 'string' ? f.source : { generatedTemplate: f.source };
+
+  it('has old and new designer layouts and stored builtin copies', () => {
+    expect(fixtures.map((f) => f.name)).toEqual([
+      'receiptCurrent80',
+      'receiptBeforeTaxLines58',
+      'receiptCustomLabels80',
+      'orderTicketCurrent80',
+      'kitchenTicketCurrent58',
+      'devBuiltinReceipt',
+      'devBuiltinRefundReceipt',
+    ]);
+    // Alter Aufbau: geratener Satz und Rohwert der Zahlart wie damals.
+    const old = fixtures[1].source;
+    expect(old).toContain('tax_rate|default("19")');
+    expect(old).toContain('{{ payment_method }}');
+    expect(old).not.toContain('tax_lines');
+  });
+
+  it.each(fixtures.map((f) => [f.name, f] as const))(
+    '%s: byte for byte what dev served',
+    (_name, f) => {
+      for (const org of [
+        DE_EUR,
+        { country: 'AT', currency: 'EUR' },
+        { country: null, currency: 'EUR' },
+        { country: 'DE', currency: 'eur' },
+      ]) {
+        const map = agentTemplateMap(
+          [{ type: f.type, template: stored(f) }],
+          org,
+        );
+        expect(map[f.type]).toBe(f.devServed);
+      }
+      // Die Umformung von dev: Zahlart-Anzeigename, bei Bons der TSE-Block.
+      const devTransform = TSE_RECEIPT_TEMPLATES.includes(f.type)
+        ? withTseBlock(withPaymentLabel(f.source))
+        : withPaymentLabel(f.source);
+      expect(f.devServed).toBe(devTransform);
+      // Keine der Schweizer Anpassungen.
+      const served = agentTemplateMap(
+        [{ type: f.type, template: stored(f) }],
+        DE_EUR,
+      )[f.type];
+      expect(served).not.toContain('currency(currency.ascii)');
+      expect(served).not.toContain('rounding_amount');
+      expect(served).not.toContain('organization.vat_number');
+      expect(served.includes('tax_label|default("MwSt", true)')).toBe(
+        f.source.includes('tax_label|default("MwSt", true)'),
+      );
+    },
+  );
+
+  it('builtin templates: served unchanged next to own ones, and alone', () => {
+    const own = fixtures.filter((f) => f.form === 'generated');
+    const map = agentTemplateMap(
+      own.map((f) => ({ type: f.type, template: stored(f) })),
+      DE_EUR,
+    );
+    for (const [name, source] of Object.entries(BUILTIN_PRINT_TEMPLATES)) {
+      if (own.some((f) => f.type === name)) continue;
+      expect({ name, same: map[name] === source }).toEqual({
+        name,
+        same: true,
+      });
+    }
+    expect(agentTemplateMap([], DE_EUR)).toEqual(BUILTIN_PRINT_TEMPLATES);
+  });
+
+  it('a CHF organization gets the Swiss patches on the same templates', () => {
+    for (const f of fixtures.filter((x) => x.form === 'generated')) {
+      const served = agentTemplateMap(
+        [{ type: f.type, template: stored(f) }],
+        CH_CHF,
+      )[f.type];
+      // Mit Geldbetraegen angepasst; ohne (Kuechenbon) nichts zu tun.
+      expect({ name: f.name, changed: served !== f.devServed }).toEqual({
+        name: f.name,
+        changed: /\|\s*currency/.test(f.source),
+      });
+      expect(served).not.toMatch(/\|\s*currency(?![\w(])/);
+      if (TSE_RECEIPT_TEMPLATES.includes(f.type)) {
+        expect(served).toContain(TSE_PRINT_BLOCK);
+      }
+    }
+    const old = fixtures.find((f) => f.name === 'receiptBeforeTaxLines58')!;
+    const swiss = agentTemplateMap(
+      [{ type: old.type, template: stored(old) }],
+      CH_CHF,
+    )[old.type];
+    expect(swiss).toContain('Rundung:');
+    expect(swiss).toContain(VAT_NUMBER_LINE);
+    expect(swiss).not.toMatch(/default\(\s*["']?19/);
   });
 });

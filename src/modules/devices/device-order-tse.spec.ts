@@ -3,6 +3,10 @@ import { NotFoundException } from '@nestjs/common';
 import type { Device } from '../../database/entities/device.entity';
 import type { TseTransaction } from '../../database/entities/tse-transaction.entity';
 import { tseReceiptView } from '../tse/tse-view';
+import {
+  withPaymentLabel,
+  withTseBlock,
+} from '../print-jobs/builtin-templates';
 import { DeviceApiController } from './device-api.controller';
 
 jest.mock('uuid', () => ({
@@ -20,11 +24,13 @@ function controller(options: {
   order?: { id: string } | null;
   forOrder?: jest.Mock;
   templates?: Array<{ type: string; template: unknown }>;
+  org?: Record<string, unknown>;
 }) {
   const args: unknown[] = new Array(28).fill(undefined);
-  args[0] = {
-    findOne: jest.fn(() => Promise.resolve({ id: 'org-1', country: 'DE' })),
-  };
+  const orgFindOne = jest.fn(() =>
+    Promise.resolve(options.org ?? { id: 'org-1', country: 'DE' }),
+  );
+  args[0] = { findOne: orgFindOne };
   const orderFindOne = jest.fn(() => Promise.resolve(options.order ?? null));
   args[4] = { findOne: orderFindOne };
   args[7] = { find: jest.fn(() => Promise.resolve(options.templates ?? [])) };
@@ -32,6 +38,7 @@ function controller(options: {
   return {
     controller: new (DeviceApiController as unknown as Ctor)(...args),
     orderFindOne,
+    orgFindOne,
   };
 }
 
@@ -143,6 +150,43 @@ describe('GET /device-api/templates', () => {
       'Zahlungsart: {{ payment_label|default(payment_method) }}',
     );
     // Der TSE-Block haengt weiter dran.
+    expect(data.templates.receipt).toContain('tse.client_id');
+  });
+
+  // Finding 3: eigene Vorlagen einer EUR-Organisation wie bisher, nur eine
+  // CHF-Organisation bekommt die Schweizer Anpassungen.
+  const designed = {
+    type: 'receipt',
+    template: {
+      generatedTemplate:
+        'Zahlungsart: {{ payment_method }}\n<<BOLD>>{{ ("GESAMT:").ljust(cols - 12) }}{{ (total|default(0)|currency)|rjust(12) }}<</BOLD>>\n<<CUT>>',
+    },
+  };
+
+  it('EUR organization: the own receipt goes out exactly as on dev', async () => {
+    const { controller: c, orgFindOne } = controller({
+      templates: [designed],
+    });
+    const { data } = await c.getTemplates(device);
+    expect(data.templates.receipt).toBe(
+      withTseBlock(withPaymentLabel(designed.template.generatedTemplate)),
+    );
+    expect(orgFindOne).toHaveBeenCalledWith(
+      expect.objectContaining({ select: ['id', 'country', 'settings'] }),
+    );
+  });
+
+  it('CHF organization: currency, Rundung row and MWST number are patched in', async () => {
+    const { controller: c } = controller({
+      templates: [designed],
+      org: { id: 'org-1', country: 'CH', settings: { currency: 'CHF' } },
+    });
+    const { data } = await c.getTemplates(device);
+    expect(data.templates.receipt).toContain(
+      '(total|default(0)|currency(currency.ascii))',
+    );
+    expect(data.templates.receipt).toContain('Rundung:');
+    expect(data.templates.receipt).toContain('organization.vat_number');
     expect(data.templates.receipt).toContain('tse.client_id');
   });
 });

@@ -462,10 +462,13 @@ export class DeviceApiController {
     });
     const organization = await this.organizationRepository.findOne({
       where: { id: organizationId },
-      select: ['id', 'country'],
+      select: ['id', 'country', 'settings'],
     });
 
-    const templateMap = agentTemplateMap(templates, organization?.country);
+    const templateMap = agentTemplateMap(templates, {
+      country: organization?.country,
+      currency: orgCurrency(organization).code,
+    });
 
     return {
       data: {
