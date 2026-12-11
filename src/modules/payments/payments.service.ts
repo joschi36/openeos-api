@@ -158,9 +158,33 @@ export class PaymentsService {
       processedByUserId: user.id,
     });
 
+    // Zahlung buchen und die Bestellung nachziehen (bezahlter Betrag,
+    // Status, Positionen).
+    const book = async (repos: {
+      payments: Repository<Payment>;
+      orders: Repository<Order>;
+      items: Repository<OrderItem>;
+    }) => {
+      await repos.payments.save(payment);
+
+      // Update order paid amount
+      order.paidAmount = Number(order.paidAmount) + createDto.amount;
+      await this.updateOrderPaymentStatus(order, repos.orders);
+
+      // For full payment, mark all items as paid
+      if (Number(order.paidAmount) >= Number(order.total)) {
+        for (const item of order.items) {
+          item.paidQuantity = item.quantity;
+          await repos.items.save(item);
+        }
+      }
+    };
+
     // Karte/SumUp mit Transaktions-ID: eine Belastung bucht die
     // Organisation nur einmal (409 PAYMENT_TRANSACTION_ALREADY_BOOKED,
-    // nichts gebucht). Pruefen und Buchen in einer Transaktion.
+    // nichts gebucht). Pruefung, Anspruch, Zahlung und Bestellung in einer
+    // Transaktion: scheitert etwas, bleibt weder Anspruch noch Zahlung an
+    // einer offenen Bestellung zurueck. Ohne ID wie bisher.
     if (
       chargedTransactionId(
         createDto.paymentMethod,
@@ -174,24 +198,20 @@ export class PaymentsService {
           createDto.paymentMethod,
           createDto.providerTransactionId,
         );
-        await manager.getRepository(Payment).save(payment);
+        await book({
+          payments: manager.getRepository(Payment),
+          orders: manager.getRepository(Order),
+          items: manager.getRepository(OrderItem),
+        });
       });
     } else {
-      await this.paymentRepository.save(payment);
+      await book({
+        payments: this.paymentRepository,
+        orders: this.orderRepository,
+        items: this.orderItemRepository,
+      });
     }
-
-    // Update order paid amount
-    order.paidAmount = Number(order.paidAmount) + createDto.amount;
-    await this.updateOrderPaymentStatus(order);
-
-    // For full payment, mark all items as paid
     const isFullyPaid = Number(order.paidAmount) >= Number(order.total);
-    if (isFullyPaid) {
-      for (const item of order.items) {
-        item.paidQuantity = item.quantity;
-        await this.orderItemRepository.save(item);
-      }
-    }
 
     this.logger.log(
       `Payment created: ${payment.id} for order ${order.orderNumber}`,
@@ -525,9 +545,12 @@ export class PaymentsService {
     }
   }
 
-  private async updateOrderPaymentStatus(order: Order): Promise<void> {
+  private async updateOrderPaymentStatus(
+    order: Order,
+    orders: Repository<Order> = this.orderRepository,
+  ): Promise<void> {
     setPaymentStatus(order);
-    await this.orderRepository.save(order);
+    await orders.save(order);
   }
 
   private async checkMembership(

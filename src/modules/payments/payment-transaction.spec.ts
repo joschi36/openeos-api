@@ -94,10 +94,16 @@ function fakeManager(
       return repository;
     },
   };
-  const transaction = jest.fn((work: (m: typeof manager) => unknown) =>
-    Promise.resolve().then(() => work(manager)),
-  );
-  return { manager, calls, transaction };
+  let active = false;
+  const transaction = jest.fn(async (work: (m: typeof manager) => unknown) => {
+    active = true;
+    try {
+      return await work(manager);
+    } finally {
+      active = false;
+    }
+  });
+  return { manager, calls, transaction, inTransaction: () => active };
 }
 
 describe('chargedTransactionId', () => {
@@ -244,20 +250,28 @@ function repositories(booked: Booked) {
   const organizationRepository = {
     findOne: jest.fn(() => Promise.resolve(organization)),
   };
+  // Was gespeichert wurde und ob innerhalb der Transaktion.
+  const saves: [string, boolean][] = [];
+  const saved =
+    <T>(name: string) =>
+    (row: T) => {
+      saves.push([name, tx.inTransaction()]);
+      return Promise.resolve(row);
+    };
   const orderRepository = {
     findOne: jest.fn(() => Promise.resolve(openOrder())),
-    save: jest.fn((o: Order) => Promise.resolve(o)),
+    save: jest.fn(saved<Order>('order')),
   };
   const orderItemRepository = {
-    save: jest.fn((i: OrderItem) => Promise.resolve(i)),
+    save: jest.fn(saved<OrderItem>('item')),
   };
   const orderItemPaymentRepository = {
     create: jest.fn((x: object) => x),
-    save: jest.fn((x: object) => Promise.resolve(x)),
+    save: jest.fn(saved<object>('itemPayment')),
   };
   const paymentRepository = {
     create: jest.fn((p: Partial<Payment>) => ({ id: 'payment-1', ...p })),
-    save: jest.fn((p: Payment) => Promise.resolve(p)),
+    save: jest.fn(saved<Payment>('payment')),
     findOne: jest.fn(() =>
       Promise.resolve({ id: 'payment-1', order: { organizationId: ORG_ID } }),
     ),
@@ -278,6 +292,7 @@ function repositories(booked: Booked) {
     orderItemPaymentRepository,
     paymentRepository,
     calls: tx.calls,
+    saves,
   };
 }
 
@@ -411,6 +426,12 @@ describe.each([
         [PAYMENT_TRANSACTION_LOCK_NAMESPACE, `${ORG_ID}:tx-1`],
       ]);
       expect(s.paymentRepository.save).toHaveBeenCalledTimes(1);
+      // Zahlung und Bestellung (Betrag, Status) in derselben Transaktion
+      // wie Pruefung und Anspruch.
+      expect(s.saves.map(([name]) => name)).toEqual(
+        expect.arrayContaining(['payment', 'order']),
+      );
+      expect(s.saves.every(([, inside]) => inside)).toBe(true);
     });
 
     it('a card without id is booked as before, nothing looked up', async () => {
@@ -418,6 +439,10 @@ describe.each([
       await payOf(s)(PaymentMethod.CARD);
       expect(s.calls).toEqual([]);
       expect(s.paymentRepository.save).toHaveBeenCalledTimes(1);
+      // Einzelzahlung ohne ID: wie bisher ohne Transaktion.
+      if (how === 'pay') {
+        expect(s.saves.some(([, inside]) => inside)).toBe(false);
+      }
     });
   },
 );
