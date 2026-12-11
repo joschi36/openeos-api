@@ -154,7 +154,7 @@
         "x-api-token-scope": "read"
       },
       "patch": {
-        "description": "Ändert Name, Kontaktdaten oder Einstellungen. In `settings` sind nur diese Abschnitte änderbar: `currency`, `timezone`, `locale`, `description`, `taxId`, `legalName`, `taxNumber`, `taxState` (Bundesland der Steuernummer), `vatId`, `wIdNr` (W-IdNr., DE123456789-00001), `vatExempt`, `address`, `contact`, `receipt`, `legal`, `pos`, `pfand`, `onlineOrdering`, `orderFlow`, `sumup`, `waiters`, `eventReminders`. Unverändert mitgeschickte andere Abschnitte werden ignoriert; Änderungen daran (z. B. `assistant`, `integrations`, Betriebsart) → 400 ORGANIZATION_SETTING_NOT_UPDATABLE, dafür gibt es eigene Endpunkte. Drucker und Vorlagen in `orderFlow` müssen zur Organisation gehören (400 ORGANIZATION_SETTINGS_INVALID). Die Betriebsart und das Land ändern sich nur über ihre eigenen Endpunkte. Scope `settings:write`, nur für Administratoren; geänderte Einstellungen gehen sofort an die Kassen.",
+        "description": "Ändert Name, Kontaktdaten oder Einstellungen. In `settings` sind nur diese Abschnitte änderbar: `currency`, `timezone`, `locale`, `description`, `taxId`, `legalName`, `taxNumber`, `taxState` (Bundesland der Steuernummer), `vatId`, `wIdNr` (W-IdNr., DE123456789-00001), `vatExempt`, `address`, `contact`, `receipt`, `legal`, `pos`, `pfand`, `onlineOrdering`, `orderFlow`, `sumup`, `waiters`, `eventReminders`. Unverändert mitgeschickte andere Abschnitte werden ignoriert; Änderungen daran (z. B. `assistant`, `integrations`, Betriebsart) → 400 ORGANIZATION_SETTING_NOT_UPDATABLE, dafür gibt es eigene Endpunkte. Drucker und Vorlagen in `orderFlow` müssen zur Organisation gehören (400 ORGANIZATION_SETTINGS_INVALID). `vatId` einer Organisation in der Schweiz ist die MWST-Nummer im Format `CHE-123.456.789 MWST` (auch `TVA`/`IVA`, nicht `VAT`; sonst 400 ORGANIZATION_SETTINGS_INVALID) und wird in dieser Form gespeichert. Die Betriebsart und das Land ändern sich nur über ihre eigenen Endpunkte. Scope `settings:write`, nur für Administratoren; geänderte Einstellungen gehen sofort an die Kassen.",
         "operationId": "updateOrganization",
         "parameters": [
           {
@@ -1246,7 +1246,7 @@
                 "schema": {
                   "type": "string"
                 },
-                "example": "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Artikel;Zahlart;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung\r\nSF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;3;Bar;12,50;0,00;2,00;0,00;14,50;14,50;0,00;1,49;Nein;;\r\n"
+                "example": "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung\r\nSF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR\r\n"
               }
             }
           }
@@ -3409,7 +3409,7 @@
     },
     "/api/organizations/{organizationId}/reports/sales": {
       "get": {
-        "description": "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Scope `read` und Modulrecht Auswertung.",
+        "description": "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Schweizer Organisationen zusätzlich `pfand: { collected, refunded, net }` — Pfand ist dort kein Entgelt und steht nicht im MWST-Bericht. Scope `read` und Modulrecht Auswertung.",
         "operationId": "getSalesReport",
         "parameters": [
           {
@@ -3502,7 +3502,7 @@
     },
     "/api/organizations/{organizationId}/reports/vat": {
       "get": {
-        "description": "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Scope `read` und Modulrecht Auswertung.",
+        "description": "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Servicegebühren ohne gespeicherten Satz stehen beim Normalsatz des Landes. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung.",
         "operationId": "getVatReport",
         "parameters": [
           {
@@ -7055,12 +7055,13 @@
           "amount": {
             "type": "number",
             "example": 2,
-            "description": "Pfandbetrag pro Einheit in EUR"
+            "description": "Pfandbetrag pro Einheit in der Währung der Organisation"
           },
           "vatRate": {
-            "type": "number",
+            "type": "object",
             "example": 19,
-            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt (meist der Regelsatz). Zulässig sind die Sätze des Landes der Organisation (Deutschland: 19, 7, 0; unbekanntes Land: nur 0), sonst 400 TAX_RATE_NOT_ALLOWED. Ohne Angabe beim Anlegen: Regelsatz des Landes. Pfand gehört zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen weisen trotzdem keine MwSt aus."
+            "nullable": true,
+            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt — einer der Sätze des Landes der Organisation (Deutschland: 19, 7 oder 0; ohne bzw. mit unbekanntem Land: nur 0), auch bei steuerbefreiten Organisationen, deren GET /organizations/:id/tax-rates nur 0 zeigt; sonst 400 TAX_RATE_NOT_ALLOWED. Ein unveränderter gespeicherter Satz bleibt beim Ändern zulässig. Ohne Angabe beim Anlegen der Normalsatz des Landes (Deutschland 19; ohne bzw. mit unbekanntem Land 0). Pfand gehört (außer in der Schweiz) zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen (Kleinunternehmer) weisen trotzdem keine MwSt aus. Schweiz: Pfand ist kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) — Feld weglassen oder null; jeder Wert ergibt 400 TAX_RATE_NOT_ALLOWED."
           },
           "isActive": {
             "type": "boolean",
@@ -7089,12 +7090,13 @@
           "amount": {
             "type": "number",
             "example": 2,
-            "description": "Pfandbetrag pro Einheit in EUR"
+            "description": "Pfandbetrag pro Einheit in der Währung der Organisation"
           },
           "vatRate": {
-            "type": "number",
+            "type": "object",
             "example": 19,
-            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt (meist der Regelsatz). Zulässig sind die Sätze des Landes der Organisation (Deutschland: 19, 7, 0; unbekanntes Land: nur 0), sonst 400 TAX_RATE_NOT_ALLOWED. Ohne Angabe beim Anlegen: Regelsatz des Landes. Pfand gehört zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen weisen trotzdem keine MwSt aus."
+            "nullable": true,
+            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt — einer der Sätze des Landes der Organisation (Deutschland: 19, 7 oder 0; ohne bzw. mit unbekanntem Land: nur 0), auch bei steuerbefreiten Organisationen, deren GET /organizations/:id/tax-rates nur 0 zeigt; sonst 400 TAX_RATE_NOT_ALLOWED. Ein unveränderter gespeicherter Satz bleibt beim Ändern zulässig. Ohne Angabe beim Anlegen der Normalsatz des Landes (Deutschland 19; ohne bzw. mit unbekanntem Land 0). Pfand gehört (außer in der Schweiz) zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen (Kleinunternehmer) weisen trotzdem keine MwSt aus. Schweiz: Pfand ist kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) — Feld weglassen oder null; jeder Wert ergibt 400 TAX_RATE_NOT_ALLOWED."
           },
           "isActive": {
             "type": "boolean",
@@ -8540,7 +8542,7 @@
               "single_purpose"
             ],
             "default": "multi_purpose",
-            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf)."
+            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
           },
           "vatRate": {
             "type": "object",
@@ -8607,7 +8609,7 @@
               "single_purpose"
             ],
             "default": "multi_purpose",
-            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf)."
+            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
           },
           "vatRate": {
             "type": "object",

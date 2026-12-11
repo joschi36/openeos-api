@@ -1593,6 +1593,123 @@
         ]
       }
     },
+    "/api/organizations/{organizationId}/tax-rates": {
+      "get": {
+        "description": "Die Saetze, die die Organisation heute fuehren darf (Land, Steuerstatus, Gueltigkeit): `{ data: [{ rate, labelKey }] }`. Mitglieder der Organisation.",
+        "operationId": "taxRates_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Waehlbare Steuersaetze der Organisation",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/admin/tax-rates": {
+      "get": {
+        "operationId": "taxRatesAdmin_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Alle Steuersätze (Super-Admin)",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "taxRatesAdmin_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaxRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Steuersatz anlegen; gibt es für Land und Label schon Sätze, muss genau eines von `replacesId` (löst diesen Satz ab, ein offener endet zum validFrom) oder `replacesNone: true` (paralleler Satz, nichts wird beendet) angegeben werden, sonst 400 TAX_RATE_INVALID (Super-Admin)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/admin/tax-rates/{id}/close": {
+      "post": {
+        "operationId": "taxRatesAdmin_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseTaxRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Steuersatz beenden (Super-Admin)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/api/legal/versions": {
       "get": {
         "description": "Aktuelle Fassungen (Datum der „Stand“-Zeile) mit Links auf die Website, die Archiv-Adresse der Fassung und das PDF. `enabled` ist bei eigenständigem Betrieb false — dort gelten die Texte von LUXCODE nicht. `platform`: Impressum und Datenschutz des Plattformbetreibers für öffentliche Seiten ohne Verein (z. B. Startseite des Shops); `null` = nicht anzeigen. `tseConditions`: Einsatzbedingungen der Cloud-TSE (Umgebungsschutzkonzept; `url`, `text`), nur wenn die Cloud-TSE verfügbar ist, sonst `null`.",
@@ -2035,7 +2152,7 @@
         "x-api-token-scope": "read"
       },
       "patch": {
-        "description": "Ändert Name, Kontaktdaten oder Einstellungen. In `settings` sind nur diese Abschnitte änderbar: `currency`, `timezone`, `locale`, `description`, `taxId`, `legalName`, `taxNumber`, `taxState` (Bundesland der Steuernummer), `vatId`, `wIdNr` (W-IdNr., DE123456789-00001), `vatExempt`, `address`, `contact`, `receipt`, `legal`, `pos`, `pfand`, `onlineOrdering`, `orderFlow`, `sumup`, `waiters`, `eventReminders`. Unverändert mitgeschickte andere Abschnitte werden ignoriert; Änderungen daran (z. B. `assistant`, `integrations`, Betriebsart) → 400 ORGANIZATION_SETTING_NOT_UPDATABLE, dafür gibt es eigene Endpunkte. Drucker und Vorlagen in `orderFlow` müssen zur Organisation gehören (400 ORGANIZATION_SETTINGS_INVALID). Die Betriebsart und das Land ändern sich nur über ihre eigenen Endpunkte. Scope `settings:write`, nur für Administratoren; geänderte Einstellungen gehen sofort an die Kassen.",
+        "description": "Ändert Name, Kontaktdaten oder Einstellungen. In `settings` sind nur diese Abschnitte änderbar: `currency`, `timezone`, `locale`, `description`, `taxId`, `legalName`, `taxNumber`, `taxState` (Bundesland der Steuernummer), `vatId`, `wIdNr` (W-IdNr., DE123456789-00001), `vatExempt`, `address`, `contact`, `receipt`, `legal`, `pos`, `pfand`, `onlineOrdering`, `orderFlow`, `sumup`, `waiters`, `eventReminders`. Unverändert mitgeschickte andere Abschnitte werden ignoriert; Änderungen daran (z. B. `assistant`, `integrations`, Betriebsart) → 400 ORGANIZATION_SETTING_NOT_UPDATABLE, dafür gibt es eigene Endpunkte. Drucker und Vorlagen in `orderFlow` müssen zur Organisation gehören (400 ORGANIZATION_SETTINGS_INVALID). `vatId` einer Organisation in der Schweiz ist die MWST-Nummer im Format `CHE-123.456.789 MWST` (auch `TVA`/`IVA`, nicht `VAT`; sonst 400 ORGANIZATION_SETTINGS_INVALID) und wird in dieser Form gespeichert. Die Betriebsart und das Land ändern sich nur über ihre eigenen Endpunkte. Scope `settings:write`, nur für Administratoren; geänderte Einstellungen gehen sofort an die Kassen.",
         "operationId": "updateOrganization",
         "parameters": [
           {
@@ -4236,7 +4353,7 @@
     },
     "/api/device-api/sumup/checkout": {
       "post": {
-        "description": "Im Testmodus der Veranstaltung abgelehnt (400 SUMUP_DISABLED_IN_TEST_MODE): Testbestellungen lösen keine echten Kartenzahlungen aus. Status und Abbruch bleiben erreichbar.",
+        "description": "Kassiert in der Währung der Organisation; `currency` im Body ist veraltet und wird ignoriert. Im Testmodus der Veranstaltung abgelehnt (400 SUMUP_DISABLED_IN_TEST_MODE): Testbestellungen lösen keine echten Kartenzahlungen aus. Status und Abbruch bleiben erreichbar.",
         "operationId": "deviceApi_initiateSumupCheckout",
         "parameters": [
           {
@@ -6507,7 +6624,7 @@
                 "schema": {
                   "type": "string"
                 },
-                "example": "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Artikel;Zahlart;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung\r\nSF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;3;Bar;12,50;0,00;2,00;0,00;14,50;14,50;0,00;1,49;Nein;;\r\n"
+                "example": "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung\r\nSF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR\r\n"
               }
             }
           }
@@ -7213,6 +7330,7 @@
     },
     "/api/organizations/{organizationId}/sumup/test-connection": {
       "post": {
+        "description": "Prüft die Zugangsdaten und gleicht die Währung des SumUp-Kontos mit der der Organisation ab (gespeichert als `settings.sumup.merchantCurrency`). Andere Währung: 400 SUMUP_CURRENCY_MISMATCH. Liefert SumUp keine Währung, entfällt der Abgleich.",
         "operationId": "sumUp_testConnection",
         "parameters": [
           {
@@ -7234,6 +7352,7 @@
             "JWT-auth": []
           }
         ],
+        "summary": "Test the SumUp credentials",
         "tags": [
           "SumUp"
         ]
@@ -9872,7 +9991,7 @@
     },
     "/api/organizations/{organizationId}/purchase-master-data": {
       "put": {
-        "description": "Offizieller Name (`settings.legalName`), Rechnungsanschrift (`billingAddress`) und optional Steuernummer mit Bundesland, USt-IdNr. und W-IdNr. (`settings.taxNumber`/`taxState`/`vatId`/`wIdNr`, Format DE geprüft: 400 `TAX_ID_INVALID` mit `params.field`; beim 13-stelligen ELSTER-Format wird das Bundesland abgeleitet). Mit `eventId` + `venue` zusätzlich der Festort der Veranstaltung (Betriebsstätte, `null` = Anschrift der Organisation), mit `transmissionMandate: true` + `transmissionMandateVersion` der Auftrag zur Übermittlung der Mitteilung nach § 146a Abs. 4 AO (Nachweis mit IP und Browser). Ist die Anschrift der Organisation (Kontakt) noch leer, wird sie mit der Rechnungsanschrift gefüllt. Antwort: der neue Stand wie `masterData` in `GET …/events/:eventId/billing`.",
+        "description": "Offizieller Name (`settings.legalName`), Rechnungsanschrift (`billingAddress`) und optional Steuernummer mit Bundesland, USt-IdNr. und W-IdNr. (`settings.taxNumber`/`taxState`/`vatId`/`wIdNr`, Format DE geprüft, MWST-Nummer bei Organisationen in der Schweiz im Format `CHE-123.456.789 MWST`: 400 `TAX_ID_INVALID` mit `params.field`; beim 13-stelligen ELSTER-Format wird das Bundesland abgeleitet). Mit `eventId` + `venue` zusätzlich der Festort der Veranstaltung (Betriebsstätte, `null` = Anschrift der Organisation), mit `transmissionMandate: true` + `transmissionMandateVersion` der Auftrag zur Übermittlung der Mitteilung nach § 146a Abs. 4 AO (Nachweis mit IP und Browser). Ist die Anschrift der Organisation (Kontakt) noch leer, wird sie mit der Rechnungsanschrift gefüllt. Antwort: der neue Stand wie `masterData` in `GET …/events/:eventId/billing`.",
         "operationId": "eventBilling_savePurchaseMasterData",
         "parameters": [
           {
@@ -12742,6 +12861,46 @@
         ]
       }
     },
+    "/api/admin/organizations/{id}/currency": {
+      "patch": {
+        "description": "Nur Support (Super-Admin). Setzt eine unterstützte Währung, auch abweichend vom Land; steht mit Grund im Admin-Protokoll (organization_currency_override). Deutsche Organisationen (auch ohne Land) bleiben bei EUR, weil Cloud-TSE und DSFinV-K keine andere Währung kennen (400 CURRENCY_NOT_ALLOWED). Nach Geldbewegung nur mit `confirmMoneyMoved: true` (sonst 409 CURRENCY_LOCKED); die Bestätigung steht im Protokoll. Weicht die Währung vom Land ab, entfällt für den Verein danach die Prüfung gegen das Land; die Vorgabe des Landes hebt diese Ausnahme wieder auf.",
+        "operationId": "admin_setOrganizationCurrency",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrganizationCurrencyAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Set the currency of an organization (override, logged)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/api/admin/organizations/{id}/discount": {
       "patch": {
         "operationId": "admin_setDiscount",
@@ -13389,6 +13548,7 @@
                 "agent_tool_call",
                 "set_operating_mode",
                 "set_organization_country",
+                "organization_currency_override",
                 "set_cash_policy",
                 "tse_integration_enabled",
                 "tse_integration_disabled",
@@ -13403,6 +13563,9 @@
                 "tse_keep_revoked",
                 "dsfinvk_closing_requested",
                 "vat_status_changed",
+                "tax_rate_created",
+                "tax_rate_closed",
+                "tax_rate_succeeded",
                 "dsfinvk_exported",
                 "waiter_created",
                 "waiter_updated",
@@ -14099,7 +14262,7 @@
     },
     "/api/organizations/{organizationId}/reports/sales": {
       "get": {
-        "description": "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Scope `read` und Modulrecht Auswertung.",
+        "description": "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Schweizer Organisationen zusätzlich `pfand: { collected, refunded, net }` — Pfand ist dort kein Entgelt und steht nicht im MWST-Bericht. Scope `read` und Modulrecht Auswertung.",
         "operationId": "getSalesReport",
         "parameters": [
           {
@@ -14192,7 +14355,7 @@
     },
     "/api/organizations/{organizationId}/reports/vat": {
       "get": {
-        "description": "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Scope `read` und Modulrecht Auswertung.",
+        "description": "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Servicegebühren ohne gespeicherten Satz stehen beim Normalsatz des Landes. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung.",
         "operationId": "getVatReport",
         "parameters": [
           {
@@ -23865,6 +24028,14 @@
           }
         }
       },
+      "CreateTaxRateDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CloseTaxRateDto": {
+        "type": "object",
+        "properties": {}
+      },
       "AcceptLegalDto": {
         "type": "object",
         "properties": {
@@ -24951,12 +25122,13 @@
           "amount": {
             "type": "number",
             "example": 12.5,
-            "description": "Betrag in Euro, größer als 0"
+            "description": "Betrag in der Währung der Organisation, größer als 0"
           },
           "currency": {
             "type": "string",
             "example": "EUR",
-            "description": "ISO-4217-Code"
+            "deprecated": true,
+            "description": "Veraltet und ignoriert (ISO-4217-Code): kassiert wird immer in der Währung der Organisation."
           }
         },
         "required": [
@@ -25749,12 +25921,12 @@
           "currency": {
             "type": "string",
             "example": "EUR",
-            "description": "Currency code (ISO 4217)"
+            "deprecated": true,
+            "description": "Veraltet und ignoriert: kassiert wird immer in der Währung der Organisation."
           }
         },
         "required": [
-          "amount",
-          "currency"
+          "amount"
         ]
       },
       "CreateDiscountVoucherDto": {
@@ -25860,12 +26032,13 @@
           "amount": {
             "type": "number",
             "example": 2,
-            "description": "Pfandbetrag pro Einheit in EUR"
+            "description": "Pfandbetrag pro Einheit in der Währung der Organisation"
           },
           "vatRate": {
-            "type": "number",
+            "type": "object",
             "example": 19,
-            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt (meist der Regelsatz). Zulässig sind die Sätze des Landes der Organisation (Deutschland: 19, 7, 0; unbekanntes Land: nur 0), sonst 400 TAX_RATE_NOT_ALLOWED. Ohne Angabe beim Anlegen: Regelsatz des Landes. Pfand gehört zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen weisen trotzdem keine MwSt aus."
+            "nullable": true,
+            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt — einer der Sätze des Landes der Organisation (Deutschland: 19, 7 oder 0; ohne bzw. mit unbekanntem Land: nur 0), auch bei steuerbefreiten Organisationen, deren GET /organizations/:id/tax-rates nur 0 zeigt; sonst 400 TAX_RATE_NOT_ALLOWED. Ein unveränderter gespeicherter Satz bleibt beim Ändern zulässig. Ohne Angabe beim Anlegen der Normalsatz des Landes (Deutschland 19; ohne bzw. mit unbekanntem Land 0). Pfand gehört (außer in der Schweiz) zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen (Kleinunternehmer) weisen trotzdem keine MwSt aus. Schweiz: Pfand ist kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) — Feld weglassen oder null; jeder Wert ergibt 400 TAX_RATE_NOT_ALLOWED."
           },
           "isActive": {
             "type": "boolean",
@@ -25894,12 +26067,13 @@
           "amount": {
             "type": "number",
             "example": 2,
-            "description": "Pfandbetrag pro Einheit in EUR"
+            "description": "Pfandbetrag pro Einheit in der Währung der Organisation"
           },
           "vatRate": {
-            "type": "number",
+            "type": "object",
             "example": 19,
-            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt (meist der Regelsatz). Zulässig sind die Sätze des Landes der Organisation (Deutschland: 19, 7, 0; unbekanntes Land: nur 0), sonst 400 TAX_RATE_NOT_ALLOWED. Ohne Angabe beim Anlegen: Regelsatz des Landes. Pfand gehört zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen weisen trotzdem keine MwSt aus."
+            "nullable": true,
+            "description": "Umsatzsteuersatz des Pfands in Prozent: der Satz der Getränke/Waren, für die dieses Pfand gilt — einer der Sätze des Landes der Organisation (Deutschland: 19, 7 oder 0; ohne bzw. mit unbekanntem Land: nur 0), auch bei steuerbefreiten Organisationen, deren GET /organizations/:id/tax-rates nur 0 zeigt; sonst 400 TAX_RATE_NOT_ALLOWED. Ein unveränderter gespeicherter Satz bleibt beim Ändern zulässig. Ohne Angabe beim Anlegen der Normalsatz des Landes (Deutschland 19; ohne bzw. mit unbekanntem Land 0). Pfand gehört (außer in der Schweiz) zum Entgelt; die Rückgabe mindert Umsatz und Umsatzsteuer zum selben Satz. Steuerbefreite Organisationen (Kleinunternehmer) weisen trotzdem keine MwSt aus. Schweiz: Pfand ist kein Entgelt (Art. 18 Abs. 2 lit. h MWSTG) — Feld weglassen oder null; jeder Wert ergibt 400 TAX_RATE_NOT_ALLOWED."
           },
           "isActive": {
             "type": "boolean",
@@ -26796,7 +26970,7 @@
           "vatId": {
             "type": "string",
             "example": "DE123456789",
-            "description": "USt-IdNr. (DE + 9 Ziffern). Leerer Text löscht sie."
+            "description": "USt-IdNr. (DE + 9 Ziffern); Organisationen in der Schweiz: MWST-Nummer `CHE-123.456.789 MWST` (auch `TVA`/`IVA`), gespeichert in dieser Form. Leerer Text löscht sie."
           },
           "transmissionMandate": {
             "type": "boolean",
@@ -27697,6 +27871,11 @@
             "example": "AT",
             "description": "ISO 3166-1 alpha-2"
           },
+          "currency": {
+            "type": "string",
+            "example": "CHF",
+            "description": "Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt."
+          },
           "reason": {
             "type": "string",
             "example": "Verein sitzt in Österreich, Antrag per E-Mail vom 01.11.2026",
@@ -27705,6 +27884,30 @@
         },
         "required": [
           "country",
+          "reason"
+        ]
+      },
+      "SetOrganizationCurrencyAdminDto": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "CHF",
+            "description": "Waehrungscode aus der Registry"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Verein sitzt in Deutschland, rechnet aber in CHF ab",
+            "description": "Anlass (Admin-Protokoll)"
+          },
+          "confirmMoneyMoved": {
+            "type": "boolean",
+            "example": true,
+            "description": "Pflicht (`true`), wenn in der Organisation schon Geld bewegt wurde: bisherige Beträge erscheinen danach in der neuen Währung. Ohne: 409 CURRENCY_LOCKED. Steht im Admin-Protokoll."
+          }
+        },
+        "required": [
+          "currency",
           "reason"
         ]
       },
@@ -28577,7 +28780,7 @@
               "single_purpose"
             ],
             "default": "multi_purpose",
-            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf)."
+            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
           },
           "vatRate": {
             "type": "object",
@@ -28644,7 +28847,7 @@
               "single_purpose"
             ],
             "default": "multi_purpose",
-            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf)."
+            "description": "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
           },
           "vatRate": {
             "type": "object",
@@ -29117,7 +29320,7 @@
           "taxRate": {
             "type": "number",
             "example": 19,
-            "description": "Steuersatz in Prozent; nur Sätze, die die Organisation führen darf (sonst 400 TAX_RATE_NOT_ALLOWED)"
+            "description": "Steuersatz in Prozent: einer der Sätze der Organisation (GET /organizations/:id/tax-rates), sonst 400 TAX_RATE_NOT_ALLOWED"
           },
           "icon": {
             "type": "string",
