@@ -152,6 +152,18 @@ export class QueryOrdersDto extends PaginationDto {
   @Transform(({ obj }) => queryBoolean((obj as Record<string, unknown>).isTest))
   @IsBoolean()
   isTest?: boolean;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle',
+  })
+  @IsOptional()
+  @Transform(({ obj }) =>
+    queryBoolean((obj as Record<string, unknown>).reviewRequired),
+  )
+  @IsBoolean()
+  reviewRequired?: boolean;
 }
 
 /** 'true'/'false' aus der Query; alles andere bleibt und faellt bei @IsBoolean durch. */

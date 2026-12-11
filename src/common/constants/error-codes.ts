@@ -86,6 +86,16 @@ export const ErrorCodes = {
   // Betrag nicht auf dem Schritt der Waehrung (CHF 0.05) — 400,
   // params.field und params.step (Design §3)
   AMOUNT_NOT_ON_STEP: 'AMOUNT_NOT_ON_STEP',
+  // Sammelzahlung: `expectedTotal` (der kassierte, vom Server genannte
+  // Betrag) passt nicht mehr zum Zahlbetrag — 409, params.due und
+  // params.expected. Nur fuer Zahlarten ohne geflossenes Geld (Bar);
+  // schon belastete Karten werden gebucht und markiert (Design §3).
+  PAYABLE_TOTAL_MISMATCH: 'PAYABLE_TOTAL_MISMATCH',
+  // Karte/SumUp: diese Transaktions-ID ist in der Organisation schon
+  // gebucht — fuer Bestellungen, die die Anfrage nicht (alle) abdeckt. Eine
+  // Belastung wird nie zweimal gebucht — 409, params.providerTransactionId,
+  // nichts gebucht (beim Anlegen mit Zahlung auch keine Bestellung).
+  PAYMENT_TRANSACTION_ALREADY_BOOKED: 'PAYMENT_TRANSACTION_ALREADY_BOOKED',
 
   // Stripe Errors
   STRIPE_NOT_CONFIGURED: 'STRIPE_NOT_CONFIGURED',
@@ -341,6 +351,10 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   [ErrorCodes.CASHBOOK_AMOUNT_INVALID]: 'Bitte gib einen gültigen Betrag an',
   [ErrorCodes.AMOUNT_NOT_ON_STEP]:
     'Der Betrag muss ein Vielfaches der kleinsten Münze sein',
+  [ErrorCodes.PAYABLE_TOTAL_MISMATCH]:
+    'Der zu zahlende Betrag hat sich geändert – bitte den neuen Betrag kassieren',
+  [ErrorCodes.PAYMENT_TRANSACTION_ALREADY_BOOKED]:
+    'Diese Kartenzahlung ist schon gebucht und wurde nicht noch einmal gebucht',
   [ErrorCodes.CASHBOOK_TYPE_INVALID]: 'Unbekannte Kassenbuch-Buchung',
   [ErrorCodes.WEBHOOKS_DISABLED]:
     'Webhooks sind auf diesem Server ausgeschaltet',
@@ -572,6 +586,8 @@ export const ErrorReasons = {
   PAIRING_CODE_EXPIRED: 'PAIRING_CODE_EXPIRED',
   PAIRING_CODE_UNAVAILABLE: 'PAIRING_CODE_UNAVAILABLE',
   PASSWORD_INCORRECT: 'PASSWORD_INCORRECT',
+  // Sammelzahlung: `expectedTotal` passt nicht (mehr) zum Zahlbetrag (409).
+  PAYABLE_TOTAL_MISMATCH: 'PAYABLE_TOTAL_MISMATCH',
   PAYMENT_ALREADY_REFUNDED: 'PAYMENT_ALREADY_REFUNDED',
   PAYMENT_AMOUNT_MISMATCH: 'PAYMENT_AMOUNT_MISMATCH',
   PAYMENT_EXCEEDS_REMAINING: 'PAYMENT_EXCEEDS_REMAINING',
@@ -581,6 +597,8 @@ export const ErrorReasons = {
   PAYMENT_METHOD_UNSUPPORTED: 'PAYMENT_METHOD_UNSUPPORTED',
   PAYMENT_NOT_FOUND: 'PAYMENT_NOT_FOUND',
   PAYMENT_NOT_REFUNDABLE: 'PAYMENT_NOT_REFUNDABLE',
+  // Transaktions-ID einer Karten-/SumUp-Zahlung schon gebucht (409).
+  PAYMENT_TRANSACTION_ALREADY_BOOKED: 'PAYMENT_TRANSACTION_ALREADY_BOOKED',
   PENDING_DEVICE_LIMIT_REACHED: 'PENDING_DEVICE_LIMIT_REACHED',
   PERMISSIONS_EXCEED_OWN: 'PERMISSIONS_EXCEED_OWN',
   PIN_ALREADY_IN_USE: 'PIN_ALREADY_IN_USE',

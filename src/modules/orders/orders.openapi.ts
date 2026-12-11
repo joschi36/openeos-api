@@ -32,6 +32,7 @@ export const ORDER_EXAMPLE = {
   pfandTotal: 2,
   roundingAmount: 0,
   notes: null,
+  metadata: {},
   priority: 'normal',
   fulfillmentType: 'table_service',
   estimatedReadyAt: null,

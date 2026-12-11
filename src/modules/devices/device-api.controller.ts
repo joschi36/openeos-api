@@ -14,6 +14,7 @@ import {
   Res,
   HttpStatus,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ForbiddenException,
   GoneException,
@@ -70,6 +71,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import { SelectedOptionDto } from '../orders/dto';
 import { CreatePaymentDto, DeviceSplitPaymentDto } from '../payments/dto';
+import { BatchQuoteDto } from '../payments/dto/batch-payment.dto';
 import { SumUpApiService } from '../sumup/sumup-api.service';
 import { assertIntegrationEnabled } from '../integrations/integration-catalog';
 import { TseSigningService } from '../tse/tse-signing.service';
@@ -97,6 +99,7 @@ import { serviceFeeOf } from '../refunds/refund-calc';
 import {
   assertFieldsOnStep,
   assertOnStep,
+  isOnStep,
   orgCurrency,
   type CurrencyDefinition,
 } from '../../common/currency';
@@ -689,7 +692,7 @@ export class DeviceApiController {
   @ApiOperation({
     summary: 'Create a new order from device',
     description:
-      'Tischbetrieb je Gerät und Veranstaltung (Spezifikation §2.3). Mit `clientRequestId` idempotent: eine Wiederholung liefert die bestehende Bestellung mit HTTP 200, ohne erneuten Küchenbon. Mit `payment` werden Bestellung und Zahlung in einer Transaktion gebucht; im Kassiermodus `immediate` ist das Pflicht (sonst 400 ORDER_PAYMENT_REQUIRED) — Küchenbon und Stationen bekommen die Bestellung dann erst nach der Zahlung.',
+      'Tischbetrieb je Gerät und Veranstaltung (Spezifikation §2.3). Mit `clientRequestId` idempotent: eine Wiederholung liefert die bestehende Bestellung mit HTTP 200, ohne erneuten Küchenbon. Mit `payment` werden Bestellung und Zahlung in einer Transaktion gebucht; im Kassiermodus `immediate` ist das Pflicht (sonst 400 ORDER_PAYMENT_REQUIRED) — Küchenbon und Stationen bekommen die Bestellung dann erst nach der Zahlung. Mit `payment` trägt die Antwort `paymentReplayed`: `true`, wenn die Zahlung (z. B. bei einer Wiederholung mit derselben `clientRequestId`) schon gebucht war und nichts neu gebucht wurde. Ist die Transaktions-ID einer Karten-/SumUp-Zahlung in der Organisation schon gebucht (z. B. dieselbe Anlage noch einmal ohne `clientRequestId`): 409 PAYMENT_TRANSACTION_ALREADY_BOOKED — keine Bestellung, keine Zahlung, kein Küchenbon.',
   })
   @WithOperator()
   async createOrder(
@@ -774,8 +777,11 @@ export class DeviceApiController {
     // CHF: Trinkgeld und eingetippter Rabatt in 0.05-Schritten (Design §3);
     // die Zahlung prueft PaymentsBatchService.settle. Mit schon belasteter
     // Karte (SumUp, fremdes Kartengeraet) nie ablehnen: settle bucht wie
-    // belastet.
-    await this.assertOrderInputsOnStep(organizationId, createDto);
+    // belastet und markiert die Bestellung zur Pruefung.
+    const orderOffStep = await this.orderInputsOffStep(
+      organizationId,
+      createDto,
+    );
 
     // Bestellung, Positionen, Bestand und Summen in einer Transaktion:
     // scheitert eine Position (Bestand, Produkt), bleibt keine leere
@@ -889,7 +895,9 @@ export class DeviceApiController {
 
           // Zahlung gleich mit: Bestellung und Zahlung gelingen zusammen
           // oder gar nicht. Die neue Bestellung ist die letzte (Trinkgeld,
-          // erhaltenes Bargeld).
+          // erhaltenes Bargeld). Eine schon gebuchte Transaktions-ID
+          // (Karte/SumUp) wirft hier 409 PAYMENT_TRANSACTION_ALREADY_BOOKED:
+          // die Transaktion rollt Bestellung, Positionen und Bestand zurueck.
           if (createDto.payment) {
             const { orderIds: others = [], ...payment } = createDto.payment;
             const settled = await this.paymentsBatchService.settle(
@@ -904,7 +912,28 @@ export class DeviceApiController {
                 ],
               },
               attribution,
+              {
+                requestId: clientRequestId ?? undefined,
+                offStep: orderOffStep,
+              },
             );
+            // Eine neue Bestellung kann nicht Teil einer frueheren Buchung
+            // sein: nie eine unbezahlte Bestellung als „schon gebucht“
+            // anlegen — wie frueher 409, alles wird zurueckgerollt (kein
+            // Kuechenbon).
+            if (settled.replayed) {
+              throw new ConflictException({
+                code: ErrorCodes.ORDER_ALREADY_PAID,
+                reason: ErrorReasons.ORDER_ALREADY_PAID,
+                message:
+                  'Diese Zahlung ist schon für andere Bestellungen gebucht. Lade die offenen Bestellungen neu.',
+                params: {
+                  orderIds: [
+                    ...new Set(settled.payments.map((p) => p.orderId)),
+                  ],
+                },
+              });
+            }
             const paidOrder =
               settled.orders.find((o) => o.id === completeOrder.id) ??
               completeOrder;
@@ -1127,6 +1156,10 @@ export class DeviceApiController {
     return {
       data: Object.assign(completeOrder, {
         tseTransactions: collectTseViews(orderTse, created.settled),
+        // Mit Zahlung: war sie schon gebucht (Wiederholung), nichts neu.
+        ...(created.settled
+          ? { paymentReplayed: created.settled.replayed === true }
+          : {}),
       }),
     };
   }
@@ -1147,7 +1180,16 @@ export class DeviceApiController {
       (existing.paymentStatus === PaymentStatus.UNPAID ||
         existing.paymentStatus === PaymentStatus.PARTLY_PAID) &&
       !existing.closedWithoutPaymentAt;
-    if (!createDto.payment || !open) return existing;
+    if (!createDto.payment) return existing;
+    // Schon bezahlt (haeufigste Wiederholung): die Zahlung der ersten
+    // Anfrage ist gebucht, nichts neu.
+    if (!open) {
+      return Object.assign(existing, {
+        paymentReplayed:
+          existing.paymentStatus === PaymentStatus.PAID ||
+          existing.paymentStatus === PaymentStatus.REFUNDED,
+      });
+    }
 
     const organizationId = requireOrganization(device);
     const { orderIds: others = [], ...payment } = createDto.payment;
@@ -1161,6 +1203,9 @@ export class DeviceApiController {
           orderIds: [...others.filter((id) => id !== existing.id), existing.id],
         },
         attribution,
+        // Dieselbe Anlage: war ihre Zahlung schon gebucht (Unterdeckung
+        // einer belasteten Karte), wird nichts erneut gebucht.
+        { requestId: createDto.clientRequestId ?? undefined },
       ),
     );
     await this.paymentsBatchService.afterCommit(organizationId, settled, {
@@ -1171,7 +1216,32 @@ export class DeviceApiController {
     const order = settled.orders.find((o) => o.id === existing.id) ?? existing;
     return Object.assign(order, {
       tseTransactions: collectTseViews(null, settled),
+      // Die Zahlung der ersten Anfrage war schon gebucht: nichts neu.
+      paymentReplayed: settled.replayed === true,
     });
+  }
+
+  @DeviceCapability(DeviceCapabilityName.SALES)
+  @Post('orders/quote')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Quote the payable total of open orders (books nothing)',
+    description:
+      'Design §3: die Kasse rechnet den Zahlbetrag nicht selbst. Sie fragt ihn hier ab (dieselbe Rechnung wie `POST /device-api/payments/batch`: Rabatt von hinten verteilt, jede Bestellung neu gerundet, Trinkgeld auf die letzte, Wertmarken zuerst), kassiert genau `due` — bei SumUp vor der Buchung am Lesegerät — und schickt ihn als `expectedTotal` mit. Antwort: `{ orders: [{ id, total, roundingAmount }], due, tip, tokenAmount, currency }`. Nichts wird gesperrt oder gespeichert. Fehler wie bei der Sammelzahlung (404, 400 storniert, 409 ORDER_ALREADY_PAID, 400 AMOUNT_NOT_ON_STEP).',
+  })
+  @WithOperator()
+  async quoteOrders(
+    @CurrentDevice() device: Device,
+    @Body() dto: BatchQuoteDto,
+    @CurrentOperator() operator: Operator | null = null,
+  ) {
+    const organizationId = requireOrganization(device);
+    if (Number(dto.discountAmount || 0) > 0) {
+      assertOperatorMay(operator, 'discount');
+    }
+    return {
+      data: await this.paymentsBatchService.quoteBatch(organizationId, dto),
+    };
   }
 
   @DeviceCapability(DeviceCapabilityName.SALES)
@@ -2366,22 +2436,34 @@ export class DeviceApiController {
 
   /**
    * CHF: Trinkgeld und Rabatt einer neuen Bestellung in 0.05-Schritten —
-   * 400 AMOUNT_NOT_ON_STEP, solange kein Geld geflossen ist. Eine schon
-   * belastete Karte (`CHARGED_PAYMENT_METHODS`) wird nie abgelehnt.
+   * 400 AMOUNT_NOT_ON_STEP, solange kein Geld geflossen ist. Mit schon
+   * belasteter Karte (`CHARGED_PAYMENT_METHODS`) keine Ablehnung: liefert
+   * die Werte ausserhalb des Schritts, settle bucht und markiert sie.
    */
-  private async assertOrderInputsOnStep(
+  private async orderInputsOffStep(
     organizationId: string,
     dto: Pick<CreateDeviceOrderDto, 'tipAmount' | 'discountAmount' | 'payment'>,
-  ): Promise<void> {
-    if (!dto.tipAmount && !dto.discountAmount) return;
-    if (dto.payment && CHARGED_PAYMENT_METHODS.has(dto.payment.paymentMethod)) {
-      return;
+  ): Promise<Record<string, number>> {
+    if (!dto.tipAmount && !dto.discountAmount) return {};
+    const currency = await this.currencyOf(organizationId);
+    if (
+      !dto.payment ||
+      !CHARGED_PAYMENT_METHODS.has(dto.payment.paymentMethod)
+    ) {
+      assertFieldsOnStep(dto, ['tipAmount', 'discountAmount'], currency);
+      return {};
     }
-    assertFieldsOnStep(
-      dto,
-      ['tipAmount', 'discountAmount'],
-      await this.currencyOf(organizationId),
-    );
+    const off: Record<string, number> = {};
+    if (dto.tipAmount && !isOnStep(dto.tipAmount, currency.roundingStep)) {
+      off.orderTipAmount = dto.tipAmount;
+    }
+    if (
+      dto.discountAmount &&
+      !isOnStep(dto.discountAmount, currency.roundingStep)
+    ) {
+      off.orderDiscountAmount = dto.discountAmount;
+    }
+    return off;
   }
 
   /** 403 ORDER_ONLY_MODE, wenn die Organisation „Nur Bons“ nutzt. */

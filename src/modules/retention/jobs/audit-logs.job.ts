@@ -17,6 +17,10 @@ const EVIDENCE_ACTIONS = [
   'set_operating_mode',
   'set_organization_country',
   'set_cash_policy',
+  // Belastete Karte mit abweichendem Betrag gebucht und ihre Pruefung
+  // (Kassennachweis, Design §3).
+  'payment_total_mismatch',
+  'payment_review_resolved',
 ];
 const EVIDENCE_PREFIXES = ['event_', 'tse_', 'dsfinvk_'];
 

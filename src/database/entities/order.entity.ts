@@ -49,6 +49,13 @@ export enum OrderFulfillmentType {
   COUNTER_PICKUP = 'counter_pickup',
 }
 
+/** `orders.metadata` (siehe dort). */
+export interface OrderMetadata {
+  reviewRequired?: boolean;
+  totalMismatch?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 @Entity('orders')
 @Index(['organizationId', 'createdAt'])
 @Index(['orderNumber'])
@@ -279,6 +286,14 @@ export class Order extends BaseEntity {
 
   @Column({ type: 'text', nullable: true })
   notes: string | null;
+
+  /**
+   * Kennzeichen der Bestellung. `reviewRequired: true` mit
+   * `totalMismatch`: eine schon belastete Karte wurde gebucht, obwohl ihr
+   * Betrag nicht zum Zahlbetrag passte — zur Pruefung (Design §3).
+   */
+  @Column({ type: 'jsonb', default: {} })
+  metadata: OrderMetadata;
 
   @Column({
     type: 'enum',

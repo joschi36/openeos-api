@@ -15,6 +15,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { In, Repository, SelectQueryBuilder } from 'typeorm';
+import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import {
   Order,
   OrderItem,
@@ -35,6 +36,7 @@ import {
   PaymentStatus,
   OrderSource,
   OrderFulfillmentType,
+  type OrderMetadata,
 } from '../../database/entities/order.entity';
 import { OrderItemStatus } from '../../database/entities/order-item.entity';
 import { StockMovementType } from '../../database/entities/stock-movement.entity';
@@ -51,6 +53,7 @@ import {
   UpdateOrderItemDto,
   QueryOrdersDto,
   CancelOrderDto,
+  ResolveOrderReviewDto,
   SelectedOptionDto,
 } from './dto';
 import { TseSigningService } from '../tse/tse-signing.service';
@@ -82,6 +85,12 @@ import { saveOrderWithNumbers } from './order-numbering';
 import { orderStatusFromItems } from './order-status';
 import { workflowDoneForClose } from './close-without-payment';
 import { assertMayManageOrders } from './order-permissions';
+import { OrderEvent } from '../../database/entities/order-event.entity';
+import {
+  AdminAction,
+  AdminAuditLog,
+  SYSTEM_AUDIT_IP,
+} from '../../database/entities/admin-audit-log.entity';
 import {
   OPERATING_MODE_SELECT,
   assertOrderOnlyCompletable,
@@ -98,7 +107,12 @@ export interface OrderStats {
   revenue: number;
   avgReceipt: number;
   pfand: number;
+  /** Davon zur Pruefung markiert (`metadata.reviewRequired`, Design §3). */
+  reviewRequired: number;
 }
+
+/** `orders.metadata @> …`: zur Pruefung markiert. */
+const REVIEW_REQUIRED_JSON = JSON.stringify({ reviewRequired: true });
 
 export interface DeliverItemsResult {
   /** Von `ready` auf `delivered` gesetzte Positionen. */
@@ -414,12 +428,18 @@ export class OrdersService {
         `COALESCE(SUM(CASE WHEN ord.status != :cancelledStatus THEN ord.pfandTotal ELSE 0 END), 0)`,
         'pfand',
       )
+      .addSelect(
+        `COUNT(CASE WHEN ord.metadata @> CAST(:reviewRequiredJson AS jsonb) THEN ord.id END)`,
+        'reviewRequired',
+      )
       .setParameter('cancelledStatus', OrderStatus.CANCELLED)
+      .setParameter('reviewRequiredJson', REVIEW_REQUIRED_JSON)
       .getRawOne<{
         count: string;
         countedCount: string;
         revenue: string;
         pfand: string;
+        reviewRequired: string;
       }>();
 
     // Kulanz-Erstattungen (ohne Storno) mindern den Umsatz; Storno-
@@ -448,7 +468,92 @@ export class OrdersService {
       revenue,
       avgReceipt: countedCount > 0 ? revenue / countedCount : 0,
       pfand,
+      reviewRequired: Number(raw?.reviewRequired || 0),
     };
+  }
+
+  /**
+   * Pruefung einer markierten Bestellung erledigen (schon belastete Karte
+   * mit abweichendem Betrag, Design §3): `metadata.reviewRequired` faellt
+   * weg, `totalMismatch` bleibt, dazu `reviewResolvedAt`/`reviewResolvedBy`
+   * (und die Notiz). Steht im Verlauf der Bestellung (`review_resolved`)
+   * und im Protokoll. Recht „Bestellungen“ oder Admin. Nicht (mehr)
+   * markiert: nichts zu tun.
+   */
+  async resolveReview(
+    organizationId: string,
+    orderId: string,
+    user: User,
+    dto: ResolveOrderReviewDto = {},
+    meta: { ipAddress?: string | null; userAgent?: string | null } = {},
+  ): Promise<Order> {
+    const membership = await this.checkMembership(organizationId, user.id);
+    assertMayManageOrders(user, membership);
+
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId, organizationId },
+    });
+    if (!order) {
+      throw new NotFoundException({
+        code: ErrorCodes.NOT_FOUND,
+        reason: ErrorReasons.ORDER_NOT_FOUND,
+        message: 'Bestellung nicht gefunden',
+      });
+    }
+    if (order.metadata?.reviewRequired !== true) {
+      return this.findOne(organizationId, orderId, user);
+    }
+
+    const note = dto.note?.trim() || null;
+    const totalMismatch = order.metadata.totalMismatch ?? null;
+    const metadata: OrderMetadata = {
+      ...order.metadata,
+      reviewRequired: false,
+      reviewResolvedAt: new Date().toISOString(),
+      reviewResolvedBy: user.id,
+      ...(note ? { reviewNote: note } : {}),
+    };
+    const actorName = personName(user) || user.email || null;
+    await this.orderRepository.manager.transaction(async (manager) => {
+      await manager.update(Order, { id: orderId, organizationId }, {
+        metadata,
+      } as QueryDeepPartialEntity<Order>);
+      const events = manager.getRepository(OrderEvent);
+      await events.save(
+        events.create({
+          organizationId,
+          orderId,
+          type: 'review_resolved',
+          deviceId: null,
+          userId: user.id,
+          waiterId: null,
+          actorName,
+          data: { totalMismatch, note },
+        }),
+      );
+      const audit = manager.getRepository(AdminAuditLog);
+      await audit.save(
+        audit.create({
+          adminUserId: user.id,
+          organizationId,
+          action: AdminAction.PAYMENT_REVIEW_RESOLVED,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber: order.orderNumber, totalMismatch },
+          reason: note,
+          ipAddress: (meta.ipAddress || SYSTEM_AUDIT_IP).slice(0, 45),
+          userAgent: meta.userAgent?.slice(0, 500) ?? null,
+        }),
+      );
+    });
+
+    this.gatewayService.notifyOrderUpdated(
+      organizationId,
+      order.eventId,
+      orderId,
+      { reviewRequired: false },
+    );
+    return this.findOne(organizationId, orderId, user);
   }
 
   async findOne(
@@ -1484,6 +1589,15 @@ export class OrdersService {
       queryBuilder.andWhere(`${alias}.isTest = :filterIsTest`, {
         filterIsTest: query.isTest,
       });
+    }
+
+    // Zur Pruefung markiert (Design §3, `metadata.reviewRequired`).
+    if (query.reviewRequired !== undefined) {
+      const flagged = `${alias}.metadata @> CAST(:reviewRequiredJson AS jsonb)`;
+      queryBuilder.andWhere(
+        query.reviewRequired ? flagged : `NOT (${flagged})`,
+        { reviewRequiredJson: REVIEW_REQUIRED_JSON },
+      );
     }
 
     if (query.dateTo) {

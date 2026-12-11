@@ -308,7 +308,7 @@ export class DeviceTablesController {
   @ApiOperation({
     summary: 'Pay several open orders in one transaction',
     description:
-      'Alles oder nichts: ist eine Bestellung bereits bezahlt, kommt 409 ORDER_ALREADY_PAID und nichts wird gebucht. Mit aktiver Cloud-TSE trägt jede Zahlung `tse` (Kassenbeleg oder Ausfallvermerk).',
+      'Alles oder nichts: ist eine Bestellung bereits bezahlt, kommt 409 ORDER_ALREADY_PAID und nichts wird gebucht. Mit aktiver Cloud-TSE trägt jede Zahlung `tse` (Kassenbeleg oder Ausfallvermerk). Wiederholung einer schon gebuchten Kassierung (gleiche `requestId` ohne Widerspruch oder gleiche Transaktions-ID, auch wenn eine Bestellung inzwischen bezahlt ist): nichts wird neu gebucht, die Antwort ist der gebuchte Stand mit `replayed: true` (sonst `replayed: false`). Ist die Transaktions-ID einer Karten-/SumUp-Zahlung in der Organisation schon für andere Bestellungen gebucht (die Anfrage nennt auch Bestellungen, die nicht zu jener Buchung gehören): 409 PAYMENT_TRANSACTION_ALREADY_BOOKED, nichts wird gebucht — egal ob die Bestellungen offen oder bezahlt sind.',
   })
   @WithOperator()
   async payBatch(

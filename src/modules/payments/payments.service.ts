@@ -29,6 +29,7 @@ import {
   createPaginatedResult,
 } from '../../common/dto/pagination.dto';
 import { CreatePaymentDto, SplitPaymentDto, QueryPaymentsDto } from './dto';
+import { clientPaymentMetadata } from './payment-metadata';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { cashReceivedMetadata } from '../print-jobs/receipt-tax.util';
 import {
@@ -143,7 +144,7 @@ export class PaymentsService {
       providerTransactionId: createDto.providerTransactionId || null,
       status: PaymentTransactionStatus.CAPTURED,
       metadata: {
-        ...(createDto.metadata || {}),
+        ...clientPaymentMetadata(createDto.metadata),
         ...cashReceivedMetadata(
           createDto.paymentMethod,
           createDto.amount,
@@ -270,7 +271,7 @@ export class PaymentsService {
           providerTransactionId: splitDto.providerTransactionId || null,
           status: PaymentTransactionStatus.CAPTURED,
           metadata: {
-            ...(splitDto.metadata || {}),
+            ...clientPaymentMetadata(splitDto.metadata),
             ...cashReceivedMetadata(
               splitDto.paymentMethod,
               plan.amount,

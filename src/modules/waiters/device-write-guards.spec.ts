@@ -49,6 +49,7 @@ const REQUIRED = [
   'POST /device-api/payments',
   'POST /device-api/payments/split',
   'POST /device-api/payments/batch',
+  'POST /device-api/orders/quote',
   'POST /device-api/pfand-returns',
   'POST /device-api/cash-drawer/open',
   'POST /device-api/sumup/checkout',

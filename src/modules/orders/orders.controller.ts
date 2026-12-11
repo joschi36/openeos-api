@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -21,7 +22,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { OrdersService } from './orders.service';
 import { OrdersExportService } from './orders-export.service';
 import { RefundsService } from '../refunds/refunds.service';
@@ -38,6 +39,7 @@ import {
   QueryOrdersDto,
   CancelOrderDto,
   ExportOrdersDto,
+  ResolveOrderReviewDto,
 } from './dto';
 import { ORDERS_EXPORT_RESPONSE, ORDERS_LIST_RESPONSE } from './orders.openapi';
 
@@ -300,6 +302,32 @@ export class OrdersController {
     @CurrentUser() user: User,
   ) {
     return this.ordersService.completeOrder(organizationId, orderId, user);
+  }
+
+  @Post(':orderId/review/resolve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Prüfhinweis einer Bestellung erledigen',
+    description:
+      'Eine schon belastete Karte mit abweichendem Betrag (oder Eingaben außerhalb des Rappen-Schritts) wird gebucht und die Bestellung markiert (`metadata.reviewRequired`, Liste mit `reviewRequired=true`). Hier wird die Prüfung abgeschlossen: das Kennzeichen fällt weg, `metadata.totalMismatch` bleibt, dazu `reviewResolvedAt`/`reviewResolvedBy` und die Notiz; Eintrag im Verlauf (`review_resolved`) und im Protokoll. Recht „Bestellungen“ oder Admin (sonst 403 ORDERS_PERMISSION_REQUIRED). Nicht markiert: keine Änderung.',
+  })
+  resolveReview(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() dto: ResolveOrderReviewDto,
+    @CurrentUser() user: User,
+    @Req() req: Request,
+  ) {
+    return this.ordersService.resolveReview(
+      organizationId,
+      orderId,
+      user,
+      dto,
+      {
+        ipAddress: req.ip ?? null,
+        userAgent: req.headers['user-agent'] ?? null,
+      },
+    );
   }
 
   @Post(':orderId/cancel')
