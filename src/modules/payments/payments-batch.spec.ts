@@ -567,6 +567,48 @@ describe('PaymentsBatchService.payBatch', () => {
     expect(metadata).not.toHaveProperty('reviewRequired');
   });
 
+  it('ignores replay keys sent by the till: requestId, batch keys and offStep are server-owned', async () => {
+    const { db, pay } = setup();
+    db.orders.push(order('o1'), order('o2'));
+
+    await pay({
+      orderIds: ['o1'],
+      paymentMethod: PaymentMethod.CASH,
+      metadata: {
+        terminal: 'T1',
+        requestId: 'forged-request',
+        batchId: 'forged-batch',
+        batchOrderIds: ['o1', 'o2'],
+        batchOrderCount: 2,
+        offStep: { tipAmount: 0.32 },
+      },
+    });
+
+    const metadata = db.payments[0].metadata as Record<string, unknown>;
+    expect(metadata.terminal).toBe('T1');
+    // Ohne `requestId` der Anfrage steht keine an der Zahlung.
+    expect(metadata).not.toHaveProperty('requestId');
+    expect(metadata).not.toHaveProperty('offStep');
+    // Die Kassierung selbst setzt ihre Schluessel.
+    expect(metadata.batchId).not.toBe('forged-batch');
+    expect(metadata.batchOrderIds).toEqual(['o1']);
+    expect(metadata.batchOrderCount).toBe(1);
+
+    // Die vorgetaeuschte Kennung macht eine spaetere Kassierung nicht zur
+    // Wiederholung: o2 wird gebucht.
+    const second = await pay({
+      orderIds: ['o2'],
+      paymentMethod: PaymentMethod.CASH,
+      requestId: 'forged-request',
+    });
+    expect(second.replayed).toBe(false);
+    expect(db.payments).toHaveLength(2);
+    expect(byId(db.orders, 'o2').paymentStatus).toBe(PaymentStatus.PAID);
+    expect((db.payments[1].metadata as Record<string, unknown>).requestId).toBe(
+      'forged-request',
+    );
+  });
+
   it('test mode: refuses SumUp terminal payments for test orders', async () => {
     const { db, pay } = setup();
     db.organization.settings = { integrations: { sumup: { enabled: true } } };

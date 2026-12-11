@@ -1228,7 +1228,9 @@ export class PaymentsBatchService {
             : null,
           status: PaymentTransactionStatus.CAPTURED,
           metadata: {
-            // `totalMismatch`/`reviewRequired` setzt nur der Server.
+            // Pruef- und Wiederholungsschluessel (`totalMismatch`,
+            // `reviewRequired`, `requestId`, `batch*`, `offStep`) setzt nur
+            // der Server.
             ...clientPaymentMetadata(dto.metadata),
             batchId,
             batchOrderCount: orders.length,
