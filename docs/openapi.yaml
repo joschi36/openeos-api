@@ -7507,7 +7507,7 @@ paths:
       tags: *a80
   /api/admin/organizations/{id}/country:
     patch:
-      description: "Nur Support (Super-Admin). Das Land bestimmt die wählbaren Betriebsarten (Deutschland: Bargeld nur mit Cloud-TSE) und die Steuersätze. Steht mit Grund im Verlauf und im Admin-Protokoll."
+      description: "Nur Support (Super-Admin). Das Land bestimmt die wählbaren Betriebsarten (Deutschland: Bargeld nur mit Cloud-TSE) und die Steuersätze. Die Währung muss danach zum Land passen (sonst `currency` mitschicken, 400 CURRENCY_NOT_ALLOWED); eine bewusst abweichende Währung bleibt nur außerhalb Deutschlands. Ändert sich die Währung nach Geldbewegung, nur mit `confirmMoneyMoved: true` (sonst 409 CURRENCY_LOCKED). Steht mit Grund im Verlauf und im Admin-Protokoll."
       operationId: admin_setOrganizationCountry
       parameters:
         - name: id
@@ -8395,7 +8395,7 @@ paths:
       x-api-token-scope: read
   /api/organizations/{organizationId}/reports/vat:
     get:
-      description: "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Servicegebühren ohne gespeicherten Satz stehen beim Normalsatz des Landes. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung."
+      description: "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung."
       operationId: getVatReport
       parameters:
         - name: eventId
@@ -17164,7 +17164,11 @@ components:
         currency:
           type: string
           example: CHF
-          description: Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt.
+          description: Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt (eine bewusst abweichende Währung bleibt nur außerhalb Deutschlands).
+        confirmMoneyMoved:
+          type: boolean
+          example: true
+          description: "Pflicht (`true`), wenn sich dabei die Währung ändert und in der Organisation schon Geld bewegt wurde; ohne: 409 CURRENCY_LOCKED. Steht im Admin-Protokoll."
         reason:
           type: string
           example: Verein sitzt in Österreich, Antrag per E-Mail vom 01.11.2026
