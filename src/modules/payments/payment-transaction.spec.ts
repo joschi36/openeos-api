@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { Repository } from 'typeorm';
+import { FindOperator, type Repository } from 'typeorm';
 
 import { Device } from '../../database/entities/device.entity';
 import { Event, EventStatus } from '../../database/entities/event.entity';
@@ -56,6 +56,21 @@ interface Booked {
   tokenSales?: unknown[];
   /** Schon beanspruchte Belastungen (`Organisation|Anbieter|ID`). */
   claims?: string[];
+}
+
+/** FindOperator einer Bedingung als lesbarer Wert (fuer Vergleiche). */
+function plainWhere(where: unknown): unknown {
+  if (!where || typeof where !== 'object') return where;
+  return Object.fromEntries(
+    Object.entries(where).map(([k, v]) => [
+      k,
+      v instanceof FindOperator
+        ? v.type === 'raw'
+          ? { raw: v.getSql?.('col'), params: v.objectLiteralParameters }
+          : { [v.type]: v.value as unknown }
+        : v,
+    ]),
+  );
 }
 
 /** Manager einer Transaktion: Sperre, Suche, Repositories der Buchung. */
@@ -140,21 +155,35 @@ describe('assertTransactionNotBooked', () => {
       ' tx-1 ',
     );
 
-    expect(calls).toEqual([
+    const trimmed = {
+      raw: 'col IS NOT NULL AND TRIM(col) = :providerTransactionId',
+      params: { providerTransactionId: 'tx-1' },
+    };
+    expect(
+      calls.map((c) =>
+        c[0] === 'payments' || c[0] === 'tokenSales'
+          ? [c[0], plainWhere(c[1])]
+          : c,
+      ),
+    ).toEqual([
       [
         'query',
         'SELECT pg_advisory_xact_lock($1, hashtext($2))',
         [PAYMENT_TRANSACTION_LOCK_NAMESPACE, `${ORG_ID}:tx-1`],
       ],
+      // Erfasste und erstattete Zahlungen, ID ohne Leerzeichen am Rand.
       [
         'payments',
         {
-          providerTransactionId: 'tx-1',
-          status: 'captured',
+          providerTransactionId: trimmed,
+          status: { in: ['captured', 'refunded'] },
           order: { organizationId: ORG_ID },
         },
       ],
-      ['tokenSales', { organizationId: ORG_ID, providerTransactionId: 'tx-1' }],
+      [
+        'tokenSales',
+        { organizationId: ORG_ID, providerTransactionId: trimmed },
+      ],
       ['claim', [ORG_ID, PaymentProvider.SUMUP, 'tx-1']],
     ]);
   });

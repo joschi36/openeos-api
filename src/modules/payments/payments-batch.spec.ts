@@ -44,11 +44,32 @@ beforeAll(() => {
 });
 
 function matches(value: unknown, condition: unknown): boolean {
+  // Transaktions-ID ohne Leerzeichen am Rand (`sameTransactionId`).
+  if (condition instanceof FindOperator && condition.type === 'raw') {
+    const id: unknown =
+      condition.objectLiteralParameters?.providerTransactionId;
+    return typeof value === 'string' && value.trim() === id;
+  }
   if (condition instanceof FindOperator) {
     if (condition.type !== 'in') throw new Error('operator not faked');
     return (condition.value as unknown as unknown[]).includes(value);
   }
   return value === condition;
+}
+
+/** FindOperator einer Bedingung als lesbarer Wert (fuer Vergleiche). */
+function plainWhere(where: unknown): unknown {
+  if (!where || typeof where !== 'object') return where;
+  return Object.fromEntries(
+    Object.entries(where).map(([k, v]) => [
+      k,
+      v instanceof FindOperator
+        ? v.type === 'raw'
+          ? { raw: v.getSql?.('col'), params: v.objectLiteralParameters }
+          : { [v.type]: v.value as unknown }
+        : v,
+    ]),
+  );
 }
 
 /** Bestellungen, Positionen, Zahlungen im Speicher; Transaktion mit Rollback. */
@@ -1904,6 +1925,31 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       expect(db.claims).toEqual([`${ORG}|SUMUP|tx-1`]);
     });
 
+    it('booked earlier, since refunded and stored with spaces: still the same charge (409)', async () => {
+      const { db, pay } = swiss();
+      // Aeltere Buchung (ohne Anspruch) an einer anderen Bestellung.
+      db.orders.push(
+        order('o9', { paymentStatus: PaymentStatus.REFUNDED, paidAmount: 4 }),
+      );
+      db.payments.push({
+        id: 'p-old',
+        orderId: 'o9',
+        amount: 4,
+        paymentMethod: PaymentMethod.SUMUP_TERMINAL,
+        providerTransactionId: ' tx-1 ',
+        status: 'refunded',
+        metadata: {},
+      });
+      const before = state(db);
+
+      await expect(pay({ ...tx1, expectedTotal: 4.3 })).rejects.toMatchObject(
+        alreadyBooked,
+      );
+
+      expect(state(db)).toBe(before);
+      expect(db.claims).toEqual([]);
+    });
+
     it('card (foreign terminal) with a booked transaction id: 409 as well', async () => {
       const { db, pay } = swiss();
       const card = { ...tx1, paymentMethod: PaymentMethod.CARD as const };
@@ -2045,10 +2091,6 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
       });
       return calls;
     }
-    const ofRequestedOrders = [
-      'payments',
-      { orderId: expect.any(FindOperator) as unknown, status: 'captured' },
-    ];
 
     it('looks the id up in its own organization only, under an advisory lock per organization and id', async () => {
       const { db, pay } = swiss();
@@ -2056,18 +2098,24 @@ describe('PaymentsBatchService — server-quoted total (expectedTotal)', () => {
 
       await pay({ ...tx1, providerTransactionId: ' tx-1 ' });
 
-      expect(calls).toEqual([
-        ofRequestedOrders,
+      expect(
+        calls.map((c) => (c[0] === 'query' ? c : [c[0], plainWhere(c[1])])),
+      ).toEqual([
+        ['payments', { orderId: { in: ['o1'] }, status: 'captured' }],
         [
           'query',
           'SELECT pg_advisory_xact_lock($1, hashtext($2))',
           [PAYMENT_TRANSACTION_LOCK_NAMESPACE, `${ORG}:tx-1`],
         ],
+        // Erfasste und erstattete Zahlungen, ID ohne Leerzeichen am Rand.
         [
           'payments',
           {
-            providerTransactionId: 'tx-1',
-            status: 'captured',
+            providerTransactionId: {
+              raw: 'col IS NOT NULL AND TRIM(col) = :providerTransactionId',
+              params: { providerTransactionId: 'tx-1' },
+            },
+            status: { in: ['captured', 'refunded'] },
             order: { organizationId: ORG },
           },
         ],

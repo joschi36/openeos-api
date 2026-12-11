@@ -245,13 +245,15 @@ customers is the **org currency**.
   the same id gets 409 `PAYMENT_TRANSACTION_ALREADY_BOOKED` and nothing is
   booked (a retry of the same charge for the same orders is a replay, see
   above). Enforced by an advisory lock per organization and id, a lookup in
-  `payments` and `token_transactions` (also finds rows booked before the
+  `payments` (captured or refunded) and `token_transactions`, comparing
+  the id without surrounding spaces (also finds rows booked before the
   table below), and the table `payment_transactions` with primary key
   (organization, provider, transaction id): one row per charge, inserted in
   the booking transaction. A unique index on `payments` is not possible:
   `payments` has no organization column, and one batch charge writes the
-  same id on the payment of every order. The partial index on
-  `payments.provider_transaction_id` (non-unique) serves the lookup.
+  same id on the payment of every order. Non-unique partial indexes on
+  `TRIM(provider_transaction_id)` of `payments` and (with the organization)
+  `token_transactions` serve the lookup.
 
 #### Review process for flagged orders
 
@@ -588,13 +590,16 @@ rounding switch.
   them (not just compile — some failures only show at render time) with
   the printer agent's Jinja engine; fix any that fail before deploy. EUR
   organizations get their templates unchanged (§6), nothing to sweep.
-- The partial index on `payments.provider_transaction_id`
-  (`1845050000000`) is built with `CREATE INDEX CONCURRENTLY` outside the
-  migration transaction (tills keep booking during the deploy; it takes
-  longer on a large `payments` table). If the build is aborted, the next
-  run drops the INVALID leftover and builds it again.
-  `payment_transactions` (`1845060000000`) is a new empty table and locks
-  nothing; it is not backfilled (the lookup covers older rows).
+- The partial indexes on `TRIM(provider_transaction_id)` of `payments`
+  (`1845050000000`) and `token_transactions` (`1845060000000`) are built
+  with `CREATE INDEX CONCURRENTLY` outside the migration transaction
+  (tills keep booking during the deploy; it takes longer on a large
+  `payments` table). If a build is aborted, the next run drops the INVALID
+  leftover and builds it again. `payment_transactions` (`1845060000000`)
+  is a new empty table and locks nothing; it is not backfilled (the lookup
+  covers older rows). A database that already ran an earlier version of
+  these two migrations from this branch keeps its old index definitions
+  (`IF NOT EXISTS`); reset it like the staging databases below.
 - Staging/scratch databases that ran the earlier migration names must be
   reset before migrating, or all five re-run under their new names and
   `1845010000000` fails (ON CONFLICT target mismatch on the old

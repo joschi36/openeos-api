@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+import { In, Raw, type EntityManager } from 'typeorm';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import {
   Payment,
@@ -69,6 +69,27 @@ export function transactionAlreadyBookedError(
   });
 }
 
+/**
+ * Zahlungen, die eine Belastung belegen: erfasst oder (danach) erstattet.
+ * Eine erstattete Belastung ist trotzdem gebucht worden.
+ */
+export const BOOKED_PAYMENT_STATUSES = [
+  PaymentTransactionStatus.CAPTURED,
+  PaymentTransactionStatus.REFUNDED,
+];
+
+/**
+ * Spalte `provider_transaction_id` gleich dieser ID, Leerzeichen am Rand
+ * nicht mitgezaehlt (aeltere Zeilen und die Verwaltung speichern die ID
+ * ungekuerzt). Passt zu den Indizes auf `TRIM(provider_transaction_id)`.
+ */
+export const sameTransactionId = (transactionId: string) =>
+  Raw(
+    (column) =>
+      `${column} IS NOT NULL AND TRIM(${column}) = :providerTransactionId`,
+    { providerTransactionId: transactionId },
+  );
+
 /** Schon mit dieser Transaktions-ID gebuchte Zeilen der Organisation. */
 export interface BookedTransaction {
   /** Erfasste Zahlungen (Bestellungen der Organisation). */
@@ -79,10 +100,13 @@ export interface BookedTransaction {
 
 /**
  * Sperre je Organisation und Transaktions-ID (bis zum Ende der
- * Transaktion), dann die schon gebuchten Zeilen mit dieser ID suchen — in
- * der ganzen Organisation (nie darueber hinaus), nicht nur an den
- * angefragten Bestellungen. Die Zeilensperren der Bestellungen trennen
- * zwei Anfragen mit verschiedenen Bestellungen nicht, die Sperre schon.
+ * Transaktion), dann die schon gebuchten Zeilen mit dieser ID suchen:
+ * Zahlungen (erfasst oder erstattet) und Markenverkaeufe, die ID ohne
+ * Leerzeichen am Rand verglichen. In der ganzen Organisation (nie
+ * darueber hinaus), nicht nur an den angefragten Bestellungen: die
+ * Zeilensperren der Bestellungen trennen zwei Anfragen mit verschiedenen
+ * Bestellungen nicht, die Sperre schon. Findet auch Buchungen von vor
+ * `payment_transactions`.
  */
 export async function lockAndFindBookedTransaction(
   manager: EntityManager,
@@ -95,13 +119,16 @@ export async function lockAndFindBookedTransaction(
   ]);
   const payments = await manager.find(Payment, {
     where: {
-      providerTransactionId: transactionId,
-      status: PaymentTransactionStatus.CAPTURED,
+      providerTransactionId: sameTransactionId(transactionId),
+      status: In(BOOKED_PAYMENT_STATUSES),
       order: { organizationId },
     },
   });
   const tokenSales = await manager.find(TokenTransaction, {
-    where: { organizationId, providerTransactionId: transactionId },
+    where: {
+      organizationId,
+      providerTransactionId: sameTransactionId(transactionId),
+    },
   });
   return { payments, tokenSales };
 }

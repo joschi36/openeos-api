@@ -972,6 +972,21 @@ describeWithDb('Wertmarken against Postgres', () => {
     expect(legacy.id).toEqual(expect.any(String));
     await expect(sellByCard('tx-legacy')).rejects.toMatchObject(alreadyBooked);
     expect(await claims('tx-legacy')).toEqual([]);
+    // Auch erstattet und mit Leerzeichen gespeichert (wie aeltere Zeilen und
+    // die Verwaltung): dieselbe Belastung.
+    await q(
+      `INSERT INTO payments (order_id, amount, payment_method, payment_provider,
+         provider_transaction_id, status)
+       VALUES ($1, 4, 'card', 'CARD', ' tx-refunded ', 'refunded')`,
+      [o3],
+    );
+    await expect(sellByCard('tx-refunded')).rejects.toMatchObject(
+      alreadyBooked,
+    );
+    const other = await order(w, 1, 0);
+    await expect(card([other], 'tx-refunded')).rejects.toMatchObject(
+      alreadyBooked,
+    );
 
     // Gleichzeitig dieselbe Belastung fuer zwei Bestellungen: genau eine
     // Buchung, die andere 409.

@@ -318,6 +318,11 @@ class FakeDb {
       if (v instanceof FindOperator && v.type === 'in') {
         return (v.value as unknown as unknown[]).includes(row[k]);
       }
+      // Transaktions-ID ohne Leerzeichen am Rand (`sameTransactionId`).
+      if (v instanceof FindOperator && v.type === 'raw') {
+        const id: unknown = v.objectLiteralParameters?.providerTransactionId;
+        return typeof row[k] === 'string' && row[k].trim() === id;
+      }
       // Relation filter, e.g. `event: { organizationId }`; die Bestellung
       // einer Zahlung (`order: { organizationId }`) ueber `orderId`.
       if (v && typeof v === 'object' && !(v instanceof FindOperator)) {
