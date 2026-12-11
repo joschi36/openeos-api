@@ -273,8 +273,11 @@ stays defined for a later reviewed row.
   (`TaxRatesService.countryStandardRate` / `pfandVatRates`): **no country
   → standard rate 19** (legacy from when only Germany existed); **a
   country without seeded rates → 0** (an unchecked 19 % is worse than
-  none); Pfand VAT rates are `[0]` for both. The menu-import schema type
-  `0 | 7 | 19` and its LLM prompt take the allowed rates of the org.
+  none); Pfand VAT rates are `[0]` for both. A Pfand type without a stored
+  rate stays at 19 % (`DEFAULT_PFAND_VAT_RATE`). The menu import sends the
+  model the same schema (`0 | 7 | 19`) and prompt as before, except for
+  Swiss organizations (CH rates in the schema, CH prompt); the suggestion
+  is then mapped to the rates the org may use.
   `invoices.service.ts:172` is OpenEOS's own invoicing (EUR, German VAT)
   and stays at 19 %.
 - **Maintenance**: super-admin API endpoints (list/create/close a rate) and
