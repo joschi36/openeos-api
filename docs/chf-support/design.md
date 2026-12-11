@@ -268,11 +268,13 @@ CHF 0.05 step), the server books what was charged instead of rejecting it:
   maintainers (review of #224, finding 4).
 - **Flag.** Every order of that charge gets `metadata.reviewRequired: true`
   and `metadata.totalMismatch` (`expected`, `due`, `charged`, `offStep`,
-  batch, payment method, orders); each payment of the charge carries
-  `totalMismatch`. The organization's audit log gets
-  `payment_total_mismatch`, each order's history a `payment_total_mismatch`
-  event. The retention job keeps both audit actions (pseudonymized, not
-  deleted).
+  batch, payment method, orders), in the booking transaction. Each payment
+  of the charge with money carries `totalMismatch` too; a payment of the
+  same batch that only records tokens (method `tokens`, amount 0) does not.
+  After the commit, best effort (a failure is logged, the booking stays),
+  the organization's audit log gets `payment_total_mismatch` and each
+  order's history a `payment_total_mismatch` event. The retention job keeps
+  both audit actions (pseudonymized, not deleted).
 - **Finding them.** `GET /organizations/:id/orders?reviewRequired=true`
   lists flagged orders (`false`: unflagged), and
   `GET /organizations/:id/orders/stats` returns their count as
