@@ -22,6 +22,9 @@ function controller(options: {
   templates?: Array<{ type: string; template: unknown }>;
 }) {
   const args: unknown[] = new Array(28).fill(undefined);
+  args[0] = {
+    findOne: jest.fn(() => Promise.resolve({ id: 'org-1', country: 'DE' })),
+  };
   const orderFindOne = jest.fn(() => Promise.resolve(options.order ?? null));
   args[4] = { findOne: orderFindOne };
   args[7] = { find: jest.fn(() => Promise.resolve(options.templates ?? [])) };

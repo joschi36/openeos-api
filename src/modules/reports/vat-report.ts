@@ -4,6 +4,7 @@ import {
   mapSum,
   pfandFromRecord,
   rateMapFrom,
+  roundingRateOf,
   tipByRate,
 } from '../refunds/refund-calc';
 
@@ -33,7 +34,8 @@ import {
  * (Art. 18 Abs. 2 lit. h MWSTG) und steht nicht in diesen Zahlen — der
  * Verkaufsbericht zeigt es als eingenommen/ausgezahlt/offen. Trinkgeld
  * steht dem Personal zu (BI 08 Ziff. 8.3) und steht nur nachrichtlich in
- * `employeeTips`.
+ * `employeeTips`. Die Rundung der Bestellung (CHF 0.05) steht wie auf dem
+ * Bon beim groessten Warenanteil (`roundingCentsByRate`).
  */
 export interface VatReportRow {
   /** Steuersatz in Prozent (0 = nicht steuerbar / steuerbefreit). */
@@ -267,4 +269,49 @@ export function tipsForVat(
     }
   }
   return { clubByRate, employeeCents };
+}
+
+/** Eine Position einer Bestellung mit Rundung (Abfrage im Bericht). */
+export interface RoundingItemRow {
+  orderId: string;
+  rounding: string | number;
+  discount: string | number | null;
+  rate: string | number;
+  totalPrice: string | number;
+  createdAt?: Date | string | null;
+  itemId?: string | null;
+}
+
+/**
+ * Rundung der Bestellungen (Cent) je Satz: jede beim groessten
+ * Warenanteil ihrer Bestellung (`roundingRateOf`, wie Bon und `taxTotal`);
+ * ohne Ware bei 0 %.
+ */
+export function roundingCentsByRate(
+  rows: readonly RoundingItemRow[],
+): Map<number, number> {
+  const orders = new Map<string, RoundingItemRow[]>();
+  for (const row of rows) {
+    const list = orders.get(row.orderId) ?? [];
+    list.push(row);
+    orders.set(row.orderId, list);
+  }
+  const byRate = new Map<number, number>();
+  for (const items of orders.values()) {
+    const cents = Math.round(Number(items[0].rounding || 0) * 100);
+    if (!cents) continue;
+    const rate =
+      roundingRateOf(
+        items.map((i) => ({
+          totalPrice: Number(i.totalPrice) || 0,
+          taxRate: Number(i.rate) || 0,
+          status: undefined as never,
+          createdAt: i.createdAt ? new Date(i.createdAt) : undefined,
+          id: i.itemId ?? undefined,
+        })),
+        Number(items[0].discount) || 0,
+      ) ?? 0;
+    add(byRate, rate, cents);
+  }
+  return byRate;
 }

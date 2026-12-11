@@ -8,6 +8,11 @@ import {
 } from '../../database/entities/order-item.entity';
 import { Order } from '../../database/entities/order.entity';
 import { Organization } from '../../database/entities/organization.entity';
+import type { PfandReturn } from '../../database/entities/pfand-return.entity';
+import type { Refund } from '../../database/entities/refund.entity';
+import type { TokenTransaction } from '../../database/entities/token-transaction.entity';
+import { blocksToText, receiptBlocks } from '../receipts/receipt-blocks';
+import { receiptDocumentFromPayload } from '../receipts/receipt-document';
 import { OrderPrintService } from './order-print.service';
 import { PrintJobsService } from './print-jobs.service';
 import { PrintRoutingService } from './print-routing.service';
@@ -347,6 +352,23 @@ describe('OrderPrintService receipt payload', () => {
     ).resolves.toBe(true);
   });
 
+  it('sends the rounding line on the order ticket (GESAMT includes it)', async () => {
+    const { service, payload } = setup(false, items, {
+      orderFlow: {
+        kitchenTicketPrinting: { enabled: false },
+        orderTicketPrinting: { enabled: true },
+      },
+    });
+    await service.handleOrderCreated('org-1', {
+      order: { ...order, roundingAmount: 0.03 } as unknown as Order,
+      orderId: 'order-1',
+      orderNumber: 'A-1',
+      total: 24.63,
+      source: 'pos',
+    });
+    expect(payload()).toMatchObject({ total: 24.63, rounding_amount: 0.03 });
+  });
+
   it('builds the same payload for print and digital receipt', async () => {
     const { service, payload } = setup(false, items);
     const data = {
@@ -601,6 +623,18 @@ describe('OrderPrintService receipt payload: country VAT rules', () => {
     ]);
   });
 
+  it('sends the rounding line of the order for the Rundung row (0 without)', async () => {
+    const { service } = setup('CH');
+    // Rundungszeile der Bestellung (steckt in `total`).
+    const rounded = await service.receiptPayload(
+      'org-1',
+      data({ roundingAmount: -0.02, total: 7.98 }),
+    );
+    expect(rounded.rounding_amount).toBe(-0.02);
+    const plain = await service.receiptPayload('org-1', data());
+    expect(plain.rounding_amount).toBe(0);
+  });
+
   it('service fee without stored rate (legacy): 19 % as in taxTotal, TSE and refunds', async () => {
     const { service } = setup('CH');
     const p = await service.receiptPayload(
@@ -632,5 +666,323 @@ describe('OrderPrintService receipt payload: country VAT rules', () => {
     expect(
       orderTaxTotal([], 0, false, DE_VAT_RULES, serviceFeeOf(order.order)),
     ).toBe(lines[0].tax);
+  });
+});
+
+/*
+ * Schweizer Belege (Design §4b, Art. 26/27 MWSTG): kein § 19-Hinweis,
+ * „MWST“ statt „MwSt“, die MWST-Nummer eingetragener Organisationen im Kopf.
+ */
+describe('OrderPrintService: Swiss receipt content', () => {
+  function setup(
+    country: string | null,
+    settings: Record<string, unknown>,
+    items: OrderItem[] = [item({ totalPrice: 5, taxRate: 8.1 })],
+    /** Wertmarken der Zahlung (`payments.token_lines`). */
+    tokenLines: unknown[] = [],
+  ) {
+    const organization = {
+      id: 'org-1',
+      name: 'FC Muster',
+      country,
+      settings: {
+        orderFlow: { receiptPrinting: { enabled: true } },
+        ...settings,
+      },
+    } as unknown as Organization;
+    const query = jest.fn((sql: string) =>
+      Promise.resolve(
+        sql.includes('token_lines') ? [{ token_lines: tokenLines }] : [],
+      ),
+    );
+    const organizationRepository = {
+      findOne: jest.fn(() => Promise.resolve(organization)),
+      manager: { query },
+    } as unknown as Repository<Organization>;
+    const createFromWorkflow = jest.fn(() => Promise.resolve({}));
+    const service = new OrderPrintService(
+      organizationRepository,
+      {
+        find: jest.fn(() => Promise.resolve(items)),
+      } as unknown as Repository<OrderItem>,
+      {} as Repository<Device>,
+      {
+        findOne: jest.fn(() => Promise.resolve(null)),
+      } as unknown as Repository<Event>,
+      { createFromWorkflow } as unknown as PrintJobsService,
+      {
+        resolveOrderPrinter: jest.fn(() =>
+          Promise.resolve({ printerId: 'printer-1' }),
+        ),
+      } as unknown as PrintRoutingService,
+    );
+    const job = () => {
+      const calls = createFromWorkflow.mock.calls as unknown as unknown[][];
+      return calls[calls.length - 1][5] as Record<string, unknown>;
+    };
+    return { service, job };
+  }
+
+  const registered = { vatExempt: false, vatId: 'CHE-123.456.789 MWST' };
+  const notRegistered = { vatExempt: true, vatId: 'CHE-123.456.789 MWST' };
+
+  const data = {
+    orderId: 'order-1',
+    orderNumber: 'A-1',
+    paymentId: 'pay-1',
+    amount: 5,
+    paymentMethod: 'cash',
+    isFullyPaid: true,
+    order: {
+      id: 'order-1',
+      orderNumber: 'A-1',
+      eventId: null,
+      subtotal: 5,
+      discountAmount: 0,
+      pfandTotal: 0,
+      total: 5,
+      paidAmount: 5,
+    } as unknown as Order,
+  };
+
+  const refund = {
+    id: 'r1',
+    refundNumber: 'S-1',
+    kind: 'refund',
+    items: [],
+    taxLines: [{ rate: 8.1, net: -4.63, tax: -0.37, gross: -5 }],
+    amount: -5,
+    isTest: false,
+    createdAt: new Date(),
+  } as unknown as Refund;
+
+  const pfandReturn = {
+    id: 'pr-1',
+    returnNumber: 'P-1',
+    createdAt: new Date(),
+    totalAmount: 2,
+    lines: [
+      {
+        pfandTypeId: 'a',
+        name: 'Becher',
+        unitAmount: 2,
+        quantity: 1,
+        vatRate: null,
+      },
+    ],
+    taxLines: [],
+    deviceId: null,
+    eventId: null,
+    isTest: false,
+  } as unknown as PfandReturn;
+
+  const tokenSale = {
+    id: 't',
+    kind: 'sale',
+    transactionNumber: 'W-1',
+    createdAt: new Date(),
+    lines: [
+      {
+        tokenTypeId: 'a',
+        name: 'Marke',
+        kind: 'multi_purpose',
+        unitValue: 2,
+        count: 1,
+        amount: 2,
+        vatRate: null,
+      },
+    ],
+    totalAmount: 2,
+    taxLines: [],
+    paymentMethod: 'cash',
+    amountReceived: null,
+    reason: null,
+    deviceId: null,
+    eventId: null,
+    isTest: false,
+  } as unknown as TokenTransaction;
+
+  it('VAT-registered: MWST number in the header, MWST label, no § 19 notice', async () => {
+    const { service } = setup('CH', registered);
+    const p = await service.receiptPayload('org-1', data);
+    expect(p.organization).toMatchObject({
+      name: 'FC Muster',
+      vat_number: 'CHE-123.456.789 MWST',
+    });
+    expect(p.tax_label).toBe('MWST');
+    expect(p.tax_lines).toEqual([
+      { rate: 8.1, net: 4.63, tax: 0.37, gross: 5 },
+    ]);
+    expect('vat_exempt_notice' in p).toBe(false);
+  });
+
+  it('not registered: no tax lines, no notice, no number — nothing about VAT', async () => {
+    const { service } = setup('CH', notRegistered);
+    const p = await service.receiptPayload('org-1', data);
+    expect('tax_lines' in p).toBe(false);
+    expect('tax_amount' in p).toBe(false);
+    expect('vat_exempt_notice' in p).toBe(false);
+    expect('vat_number' in (p.organization as object)).toBe(false);
+    expect(JSON.stringify(p)).not.toMatch(/MwSt|UStG|CHE-/);
+  });
+
+  it('DE stays as before: § 19 notice, MwSt, no number in the header', async () => {
+    const { service } = setup('DE', {
+      vatExempt: true,
+      vatId: 'DE123456789',
+    });
+    const p = await service.receiptPayload('org-1', data);
+    expect(p.tax_label).toBe('MwSt');
+    expect(p.vat_exempt_notice).toBe(
+      'Steuerfrei nach § 19 Abs. 1 UStG (Kleinunternehmer)',
+    );
+    expect('vat_number' in (p.organization as object)).toBe(false);
+  });
+
+  it('refund receipt: MWST label and number, no notice', async () => {
+    const { service, job } = setup('CH', registered);
+    await service.printRefundReceipt('org-1', {
+      refund,
+      order: data.order,
+      deviceId: null,
+    });
+    const p = job();
+    expect(p.tax_label).toBe('MWST');
+    expect(p.organization).toMatchObject({
+      vat_number: 'CHE-123.456.789 MWST',
+    });
+    expect('vat_exempt_notice' in p).toBe(false);
+  });
+
+  it('refund receipt of a non-registered org: no notice, no number', async () => {
+    const { service, job } = setup('CH', notRegistered);
+    await service.printRefundReceipt('org-1', {
+      refund: { ...refund, taxLines: [] } as unknown as Refund,
+      order: data.order,
+      deviceId: null,
+    });
+    const p = job();
+    expect('vat_exempt_notice' in p).toBe(false);
+    expect('vat_number' in (p.organization as object)).toBe(false);
+  });
+
+  it('Pfand return and token receipts: no § 19 notice in Switzerland', async () => {
+    const { service, job } = setup('CH', notRegistered);
+    await service.printPfandReturnReceipt('org-1', { pfandReturn });
+    expect('vat_exempt_notice' in job()).toBe(false);
+    expect(job().tax_label).toBe('MWST');
+    await service.printTokenReceipt('org-1', { tokenTransaction: tokenSale });
+    expect('vat_exempt_notice' in job()).toBe(false);
+    expect(job().tax_label).toBe('MWST');
+  });
+
+  // Wertmarken in Schweizer Begriffen: keine USt, keine deutschen
+  // Paragraphen, nicht eingetragen gar kein Steuerhinweis.
+  const GERMAN_VAT = /USt|UStG|Par\.|§|steuerbar/;
+  const leistungsgutschein = {
+    tokenTypeId: 'b',
+    name: 'Menue',
+    kind: 'single_purpose',
+    unitValue: 10,
+    count: 1,
+    amount: 10,
+    vatRate: 8.1,
+  };
+  const mixedSale = {
+    ...tokenSale,
+    lines: [...tokenSale.lines, leistungsgutschein],
+    totalAmount: 12,
+  } as unknown as TokenTransaction;
+
+  it('token sale receipt of a registered CH org: Wertgutschein / Leistungsgutschein with MWST', async () => {
+    const { service, job } = setup('CH', registered);
+    await service.printTokenReceipt('org-1', { tokenTransaction: mixedSale });
+    const p = job();
+    expect(
+      (p.items as { kind_label: string }[]).map((i) => i.kind_label),
+    ).toEqual([
+      'Wertmarken (Wertgutschein)',
+      'Wertmarken (Leistungsgutschein, 8.1 % MWST)',
+    ]);
+    expect(p.token_note).toBe(
+      'Wertgutschein: Die MWST wird bei der Einloesung mit dem Satz der Ware abgerechnet.',
+    );
+    expect(JSON.stringify(p)).not.toMatch(GERMAN_VAT);
+  });
+
+  it('token sale receipt of a non-registered CH org: no tax clause, no footnote', async () => {
+    const { service, job } = setup('CH', notRegistered);
+    await service.printTokenReceipt('org-1', { tokenTransaction: mixedSale });
+    const p = job();
+    expect(
+      (p.items as { kind_label: string }[]).map((i) => i.kind_label),
+    ).toEqual([
+      'Wertmarken (Wertgutschein)',
+      'Wertmarken (Leistungsgutschein)',
+    ]);
+    expect('token_note' in p).toBe(false);
+    expect(JSON.stringify(p)).not.toMatch(GERMAN_VAT);
+  });
+
+  const paidWithTokens = [
+    {
+      name: 'Marke',
+      kind: 'multi_purpose',
+      unitValue: 2,
+      count: 1,
+      amount: 2,
+    },
+    {
+      name: 'Menue',
+      kind: 'single_purpose',
+      unitValue: 3,
+      count: 1,
+      amount: 3,
+      vatRate: 8.1,
+    },
+  ];
+
+  it('order receipt paid with tokens, registered CH org: MWST note in print and digital receipt', async () => {
+    const { service } = setup('CH', registered, undefined, paidWithTokens);
+    const p = await service.receiptPayload('org-1', data);
+    expect(p.token_note).toBe(
+      'Wertmarken (Wertgutschein): MWST mit dieser Einloesung. Leistungsgutscheine: MWST bereits beim Kauf ausgewiesen.',
+    );
+    expect(JSON.stringify(p)).not.toMatch(GERMAN_VAT);
+    const doc = receiptDocumentFromPayload(p, { showWaiter: false });
+    expect(doc.tokenNote).toBe(
+      'Wertmarken (Wertgutschein): MWST mit dieser Einlösung. Leistungsgutscheine: MWST bereits beim Kauf ausgewiesen.',
+    );
+    expect(blocksToText(receiptBlocks(doc))).not.toMatch(GERMAN_VAT);
+  });
+
+  it('order receipt paid with tokens, non-registered CH org: no token note', async () => {
+    const { service } = setup('CH', notRegistered, undefined, paidWithTokens);
+    const p = await service.receiptPayload('org-1', data);
+    expect(p.tokens).toHaveLength(2);
+    expect('token_note' in p).toBe(false);
+    expect(JSON.stringify(p)).not.toMatch(GERMAN_VAT);
+  });
+
+  it('order receipt paid with tokens, DE: German note unchanged', async () => {
+    const { service } = setup(
+      'DE',
+      { vatExempt: false },
+      undefined,
+      paidWithTokens,
+    );
+    const p = await service.receiptPayload('org-1', data);
+    expect(p.token_note).toBe(
+      'Wertmarken (Mehrzweck-Gutschein): USt mit dieser Einloesung. Einzweck-Wertmarken: USt bereits beim Kauf der Marken ausgewiesen.',
+    );
+  });
+
+  it('Pfand return and token receipts in Germany keep the notice', async () => {
+    const { service, job } = setup('DE', { vatExempt: true });
+    await service.printPfandReturnReceipt('org-1', { pfandReturn });
+    expect(job().vat_exempt_notice).toContain('§ 19');
+    expect(job().tax_label).toBe('MwSt');
+    await service.printTokenReceipt('org-1', { tokenTransaction: tokenSale });
+    expect(job().vat_exempt_notice).toContain('§ 19');
   });
 });

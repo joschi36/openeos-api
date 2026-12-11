@@ -130,6 +130,30 @@ describe('webhook payloads', () => {
     expect(data).not.toHaveProperty('guest');
   });
 
+  it('order: the rounding line (CHF 0.05) in amounts; EUR orders carry 0', () => {
+    const eur = orderData(order, items, {
+      ordersOnly: false,
+      includeGuestData: false,
+    });
+    expect((eur.amounts as Record<string, unknown>).roundingAmount).toBe(0);
+
+    const chf = orderData(
+      { ...order, total: '7.55', roundingAmount: '0.05' } as unknown as Order,
+      items,
+      { ordersOnly: false, includeGuestData: false, currency: 'CHF' },
+    );
+    expect(chf).toMatchObject({
+      currency: 'CHF',
+      amounts: { total: 7.55, roundingAmount: 0.05 },
+    });
+
+    // „Nur Bons“: weiter gar keine Betraege.
+    expect(
+      orderData(order, items, { ordersOnly: true, includeGuestData: false })
+        .amounts,
+    ).toBeNull();
+  });
+
   it('order with „Gästedaten mitsenden“: guest name, phone, notes and item notes', () => {
     const data = orderData(order, items, {
       ordersOnly: false,

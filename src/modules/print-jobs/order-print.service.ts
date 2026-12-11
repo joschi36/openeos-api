@@ -21,7 +21,9 @@ import { PrintJobsService } from './print-jobs.service';
 import { PrintRoutingService } from './print-routing.service';
 import {
   buildReceiptTax,
+  printableItemRate,
   cashChange,
+  receiptTaxLabel,
   vatExemptNotice,
   receiptTokenBlock,
   withoutSinglePurposeTax,
@@ -257,7 +259,7 @@ export class OrderPrintService {
   ): Promise<Record<string, unknown> | undefined> {
     const org = await this.organizationRepository.findOne({
       where: { id: organizationId },
-      select: ['id', 'name', 'settings'],
+      select: ['id', 'name', 'settings', 'country'],
     });
     if (!org) return undefined;
     return organizationPrintBlock(org);
@@ -336,6 +338,8 @@ export class OrderPrintService {
               // Positionen fuer die Liste des Bestellbons (wie beim Kassenbon).
               items: await this.ticketItems(data.order, data.orderId),
               total: data.total,
+              // Rundungszeile ueber GESAMT (CHF), steckt in `total`.
+              rounding_amount: Number(data.order?.roundingAmount) || 0,
               source: data.source,
               is_test: isTest,
             },
@@ -643,11 +647,10 @@ export class OrderPrintService {
     }
   }
 
-  /** `settings.vatExempt` der Organisation (fuer den § 19-Hinweis). */
-  private async orgTaxStatus(organizationId: string): Promise<{
-    vatExempt: boolean | undefined;
-    country: string | null;
-  }> {
+  /** `settings.vatExempt` und Land (Laenderregeln) der Organisation. */
+  private async orgVatSettings(
+    organizationId: string,
+  ): Promise<{ vatExempt: boolean | undefined; country: string | null }> {
     const org = await this.organizationRepository.findOne({
       where: { id: organizationId },
       select: ['id', 'settings', 'country'],
@@ -720,6 +723,8 @@ export class OrderPrintService {
           toClub: !(await this.tipToEmployee(data.paymentId)),
         },
         serviceFee,
+        // Rundungszeile (CHF 0.05) zum groessten Anteil, wie in taxTotal.
+        Number(data.order?.roundingAmount) || 0,
       ),
       tokens,
     );
@@ -744,11 +749,20 @@ export class OrderPrintService {
         })),
       total: data.order?.total,
       subtotal: data.order?.subtotal,
+      // Rundungszeile (CHF 0.05) ueber der Summe; steckt in `total`, EUR 0.
+      rounding_amount: Number(data.order?.roundingAmount) || 0,
       // MwSt je Satz aus den Positionen; fehlt bei steuerbefreiten
       // Organisationen ganz, damit der Bon keine MwSt-Zeile druckt.
       ...tax,
       ...vatExemptNotice(org?.settings?.vatExempt, org?.country),
-      ...receiptTokenBlock(tokens, org?.settings?.vatExempt, orgCurrency(org)),
+      // „MwSt“ bzw. in der Schweiz „MWST“ in den Steuerzeilen.
+      tax_label: receiptTaxLabel(org?.country),
+      ...receiptTokenBlock(
+        tokens,
+        org?.settings?.vatExempt,
+        orgCurrency(org),
+        org?.country,
+      ),
       // Trinkgeld steckt in GESAMT; eigene Zeile auf dem Bon — nur auf dem
       // Beleg der Zahlung, die es getragen hat.
       tip_amount: tip,
@@ -858,6 +872,8 @@ export class OrderPrintService {
       if (!printerId) return false;
       const isTest = refund.isTest || (await this.isTestOrder(order));
       const taxLines = refund.taxLines ?? [];
+      const vat = await this.orgVatSettings(organizationId);
+      const vatRules = vatRulesFor(vat.country);
       // `device_name` bleibt hier das Geraet der Erstattung (unten).
       const staff = await this.orderStaff(order);
       await this.printJobsService.createFromWorkflow(
@@ -879,15 +895,15 @@ export class OrderPrintService {
             name: item.productName,
             total: Number(item.amount),
             unit_price: Number(item.unitPrice),
-            tax_rate: Number(item.taxRate),
+            // Schweiz: ausgenommene Positionen (0 %) ohne Satz.
+            tax_rate: printableItemRate(item.taxRate, vatRules),
             cancelled: item.cancelled,
           })),
           pfand_amount: Number(refund.pfandAmount) || 0,
           tip_amount: Number(refund.tipAmount) || 0,
           tax_lines: taxLines,
-          ...(await this.orgTaxStatus(organizationId).then((o) =>
-            vatExemptNotice(o.vatExempt, o.country),
-          )),
+          ...vatExemptNotice(vat.vatExempt, vat.country),
+          tax_label: receiptTaxLabel(vat.country),
           tax_amount: Number(refund.taxTotal) || 0,
           total: Number(refund.amount),
           payment_method: refund.paymentMethod,
@@ -957,6 +973,7 @@ export class OrderPrintService {
             select: ['id', 'name'],
           })
         : null;
+      const vat = await this.orgVatSettings(organizationId);
       await this.printJobsService.createFromWorkflow(
         organizationId,
         printerId,
@@ -966,9 +983,8 @@ export class OrderPrintService {
         {
           organization: await this.buildOrgPayload(organizationId),
           ...pfandReturnPrintData(pfandReturn),
-          ...(await this.orgTaxStatus(organizationId).then((o) =>
-            vatExemptNotice(o.vatExempt, o.country),
-          )),
+          ...vatExemptNotice(vat.vatExempt, vat.country),
+          tax_label: receiptTaxLabel(vat.country),
           event_name: event?.name ?? null,
           device_name: data.deviceName ?? null,
           actor_name: data.actorName ?? null,
@@ -1017,6 +1033,7 @@ export class OrderPrintService {
             select: ['id', 'name'],
           })
         : null;
+      const vat = await this.orgVatSettings(organizationId);
       await this.printJobsService.createFromWorkflow(
         organizationId,
         printerId,
@@ -1025,9 +1042,7 @@ export class OrderPrintService {
         1,
         {
           organization: await this.buildOrgPayload(organizationId),
-          ...(await this.orgTaxStatus(organizationId).then((o) =>
-            tokenTransactionPrintData(tx, o.vatExempt, o.country),
-          )),
+          ...tokenTransactionPrintData(tx, vat.vatExempt, vat.country),
           event_name: event?.name ?? null,
           device_name: data.deviceName ?? null,
           actor_name: data.actorName ?? null,
@@ -1316,7 +1331,12 @@ export function tokenTransactionPrintData(
     | 'reason'
   >,
   vatExempt: boolean | undefined,
-  country?: string | null,
+  /**
+   * Land der Organisation: § 19-Hinweis nur DE; in der Schweiz „MWST“ und
+   * die Begriffe der ESTV (Wertgutschein/Leistungsgutschein) ohne deutsche
+   * Paragraphen, nicht eingetragen ganz ohne Steuerhinweis (Design §4b).
+   */
+  country: string | null | undefined,
 ): Record<string, unknown> {
   const taxLines = tx.taxLines ?? [];
   const buyback = tx.kind === 'buyback';
@@ -1324,6 +1344,28 @@ export function tokenTransactionPrintData(
   const received =
     tx.amountReceived === null ? null : Number(tx.amountReceived);
   const multi = (tx.lines ?? []).some((l) => l.kind !== 'single_purpose');
+  const swiss = receiptTaxLabel(country) === 'MWST';
+  const kindLabel = (line: { kind: string; vatRate?: number | null }) => {
+    const single = line.kind === 'single_purpose';
+    if (swiss) {
+      if (!single) return 'Wertmarken (Wertgutschein)';
+      return vatExempt !== false
+        ? 'Wertmarken (Leistungsgutschein)'
+        : `Wertmarken (Leistungsgutschein, ${Number(line.vatRate)} % MWST)`;
+    }
+    return vatExempt !== false || !single
+      ? 'Wertmarken (Mehrzweck-Gutschein, nicht steuerbar)'
+      : `Wertmarken (Einzweck-Gutschein, ${Number(line.vatRate)} % USt)`;
+  };
+  const multiNote = swiss
+    ? buyback
+      ? 'Ruecktausch Wertgutschein: kein Umsatz.'
+      : 'Wertgutschein: Die MWST wird bei der Einloesung mit dem Satz der Ware abgerechnet.'
+    : buyback
+      ? 'Ruecktausch Mehrzweck-Gutschein: kein Umsatz.'
+      : !country || country.toUpperCase() === 'DE'
+        ? 'Mehrzweck-Gutschein (§ 3 Abs. 15 UStG): Die USt entsteht bei der Einloesung mit dem Satz der Ware.'
+        : 'Mehrzweck-Gutschein: Die USt entsteht bei der Einloesung mit dem Satz der Ware.';
   return {
     token_transaction_id: tx.id,
     token_kind: tx.kind,
@@ -1336,24 +1378,14 @@ export function tokenTransactionPrintData(
       total: (buyback ? -1 : 1) * Math.abs(Number(line.amount)),
       kind: line.kind,
       vat_rate: line.vatRate ?? null,
-      kind_label:
-        vatExempt !== false || line.kind !== 'single_purpose'
-          ? 'Wertmarken (Mehrzweck-Gutschein, nicht steuerbar)'
-          : `Wertmarken (Einzweck-Gutschein, ${Number(line.vatRate)} % USt)`,
+      kind_label: kindLabel(line),
     })),
     tax_lines: taxLines,
     tax_amount:
       Math.round(taxLines.reduce((sum, l) => sum + l.tax, 0) * 100) / 100,
-    ...(multi && vatExempt === false
-      ? {
-          token_note: buyback
-            ? 'Ruecktausch Mehrzweck-Gutschein: kein Umsatz.'
-            : !country || country.toUpperCase() === 'DE'
-              ? 'Mehrzweck-Gutschein (§ 3 Abs. 15 UStG): Die USt entsteht bei der Einloesung mit dem Satz der Ware.'
-              : 'Mehrzweck-Gutschein: Die USt entsteht bei der Einloesung mit dem Satz der Ware.',
-        }
-      : {}),
+    ...(multi && vatExempt === false ? { token_note: multiNote } : {}),
     ...vatExemptNotice(vatExempt, country),
+    tax_label: receiptTaxLabel(country),
     total,
     payment_method: tx.paymentMethod,
     payment_label: paymentMethodLabel(tx.paymentMethod),

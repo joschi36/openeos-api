@@ -221,6 +221,36 @@ export interface TokenOrderInput {
   /** Offener Betrag der Bestellung (Cent, mit Trinkgeld). */
   dueCents: number;
   items: TokenOrderItem[];
+  /**
+   * Positive Rundung der Bestellung (Cent, CHF 0.05, `order.roundingAmount`;
+   * negative zaehlt nicht — sie mindert nur den offenen Betrag).
+   */
+  roundingCents?: number;
+  /** Satz, dem die Rundung zugeordnet ist (`roundingRateOf`). */
+  roundingRate?: number | null;
+}
+
+/**
+ * Darf diese Marke die Rundung der Bestellung decken? Die Rundung gehoert
+ * zur Bestellung: jede Marke, die fuer mindestens eine ihrer Positionen
+ * gilt. Einzweckmarken zusaetzlich nur, wenn die Rundung zu ihrem Satz
+ * zaehlt — deren Steuer stand schon auf dem Verkaufsbeleg, und der Bon
+ * zieht ihren Wert von der Zeile ihres Satzes ab
+ * (`withoutSinglePurposeTax`).
+ */
+export function mayCoverRounding(
+  type: TokenTypeLike,
+  order: Pick<TokenOrderInput, 'items' | 'roundingRate'>,
+): boolean {
+  if (isUnrestricted(type)) return true;
+  if (!order.items.some((item) => isItemEligible(type, item))) return false;
+  if (type.kind !== 'single_purpose') return true;
+  return (
+    order.roundingRate !== null &&
+    order.roundingRate !== undefined &&
+    Math.round(Number(order.roundingRate) * 100) ===
+      Math.round(Number(type.vatRate) * 100)
+  );
 }
 
 export interface TokenTender {
@@ -252,7 +282,8 @@ function rank(type: TokenTypeLike): number {
  *   Artikelauswahl), zuletzt die freien Mehrzweckmarken — so deckt jede
  *   Marke, was nur sie decken kann.
  * - Eingeschraenkte Marken decken nur passende Positionen (offener Betrag
- *   nach Rabatt), kein Pfand und kein Trinkgeld. Freie Mehrzweckmarken
+ *   nach Rabatt) und die positive Rundung einer Bestellung, fuer die sie
+ *   gelten (`mayCoverRounding`), kein Pfand und kein Trinkgeld. Freie Mehrzweckmarken
  *   decken alles Offene (Ware, Pfand, Trinkgeld).
  * - Reihenfolge der Bestellungen wie angefragt.
  * Was nicht unterkommt, steht in `excessByType` (Ueberzahlung bzw. Marke
@@ -275,7 +306,9 @@ export function allocateTokens(
       left -= open;
       return open;
     });
-    return { order, items, deposits, other: left };
+    const rounding = Math.max(0, Math.min(order.roundingCents ?? 0, left));
+    left -= rounding;
+    return { order, items, deposits, rounding, other: left };
   });
   const perOrder = new Map<string, Map<string, number>>();
   const totalByOrder = new Map<string, number>(orders.map((o) => [o.id, 0]));
@@ -304,6 +337,18 @@ export function allocateTokens(
         if (!free && !isItemEligible(tender.type, slot.item)) continue;
         const take = Math.min(slot.open, rest);
         slot.open -= take;
+        rest -= take;
+        book(entry.order.id, tender.type.id, take);
+      }
+      // Rundung der Bestellung (CHF): auch eingeschraenkte Marken, die
+      // fuer die Bestellung gelten (`mayCoverRounding`).
+      if (
+        rest > 0 &&
+        entry.rounding > 0 &&
+        mayCoverRounding(tender.type, entry.order)
+      ) {
+        const take = Math.min(entry.rounding, rest);
+        entry.rounding -= take;
         rest -= take;
         book(entry.order.id, tender.type.id, take);
       }

@@ -305,6 +305,7 @@ describeWithDb('OrdersExportService against Postgres', () => {
       'Gastname',
       'Anmerkung',
       'Währung',
+      'Rundung',
     ]);
 
     // Aelteste zuerst: 12:00 Uhr Berlin (SumUp, teilweise erstattet).
@@ -315,8 +316,8 @@ describeWithDb('OrdersExportService against Postgres', () => {
     expect(first).toContain(
       ';SumUp;SumUp;;22,50;0,00;2,00;0,00;24,50;24,50;5,00;;3,59;Nein;',
     );
-    // Waehrung am Ende der Zeile.
-    expect(first).toMatch(/;EUR$/);
+    // Waehrung und Rundung am Ende der Zeile.
+    expect(first).toMatch(/;EUR;0,00$/);
 
     // 00:30 Uhr am 12.07. in Berlin, nicht 22:30 am 11.07.
     expect(second).toContain(';12.07.2026;00:30:15;');
@@ -324,7 +325,7 @@ describeWithDb('OrdersExportService against Postgres', () => {
     // Bargeld: kein Anbieter, keine Referenz.
     expect(second).toContain(';Bar;;;');
     // Gastname maskiert und gegen Formeln geschuetzt, Anmerkung mit Umbruch.
-    expect(text).toContain(`;"'=Anna; ""Gast""";"Bitte\nschnell";EUR\r\n`);
+    expect(text).toContain(`;"'=Anna; ""Gast""";"Bitte\nschnell";EUR;0,00\r\n`);
     // Telefonnummern nie.
     expect(text).not.toContain('0170');
   });
@@ -551,7 +552,7 @@ describeWithDb('OrdersExportService against Postgres', () => {
       [w.orgId],
     );
     const row = lines((await csv(w)).text)[1];
-    expect(row.endsWith(';Nein;;;EUR')).toBe(true);
+    expect(row.endsWith(';Nein;;;EUR;0,00')).toBe(true);
   });
 
   it('permissions: admin and members with „Bestellungen“; others are refused', async () => {

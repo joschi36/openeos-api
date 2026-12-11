@@ -39,6 +39,7 @@ import {
 import { closedWithoutPaymentError } from '../orders/close-without-payment';
 import { assertMayManageOrders } from '../orders/order-permissions';
 import { planSplitPayment } from './split-payment';
+import { assertOnStep, orgCurrency } from '../../common/currency';
 import { assertPaymentsAllowed } from '../../common/utils/operating-mode.util';
 import { assertIntegrationEnabled } from '../integrations/integration-catalog';
 import { assertTestPaymentAllowed } from '../../common/utils/test-payment.util';
@@ -107,6 +108,18 @@ export class PaymentsService {
     assertTestPaymentAllowed(createDto.paymentMethod, [order]);
 
     const remainingAmount = Number(order.total) - Number(order.paidAmount);
+    // CHF: freier Teilbetrag und erhaltenes Bargeld in 0.05-Schritten.
+    const currency = orgCurrency(
+      await this.organizationRepository.findOne({
+        where: { id: organizationId },
+        select: { id: true, settings: true },
+      }),
+    );
+    // Auch der Rest: die Teilung nach Positionen rundet ihre Teile.
+    assertOnStep(createDto.amount, currency, 'amount');
+    if (createDto.amountReceived !== undefined) {
+      assertOnStep(createDto.amountReceived, currency, 'amountReceived');
+    }
     if (createDto.amount > remainingAmount) {
       throw new BadRequestException({
         code: ErrorCodes.VALIDATION_ERROR,
@@ -201,6 +214,16 @@ export class PaymentsService {
       organizationId,
       splitDto.paymentMethod,
     );
+    // CHF: Teile auf 0.05 gerundet, erhaltenes Bargeld ebenso.
+    const currency = orgCurrency(
+      await this.organizationRepository.findOne({
+        where: { id: organizationId },
+        select: { id: true, settings: true },
+      }),
+    );
+    if (splitDto.amountReceived !== undefined) {
+      assertOnStep(splitDto.amountReceived, currency, 'amountReceived');
+    }
 
     /* Pruefen und Buchen in einer Transaktion mit gesperrter Bestellung,
        damit gleichzeitige Zahlungen dieselben Positionen nicht doppelt
@@ -231,7 +254,12 @@ export class PaymentsService {
         assertTestPaymentAllowed(splitDto.paymentMethod, [current]);
 
         // Positionen pruefen, Betrag berechnen; nie mehr als offen ist.
-        const plan = planSplitPayment(current, splitDto.items, splitDto.amount);
+        const plan = planSplitPayment(
+          current,
+          splitDto.items,
+          splitDto.amount,
+          currency,
+        );
 
         const payments = manager.getRepository(Payment);
         const created = payments.create({

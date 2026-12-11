@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import { CURRENCIES } from '../../common/currency';
 import { Device } from '../../database/entities/device.entity';
 import { EventStatus } from '../../database/entities/event.entity';
 import { Order } from '../../database/entities/order.entity';
@@ -11,7 +12,14 @@ import { Payment, PaymentMethod } from '../../database/entities/payment.entity';
 import { DeviceApiController } from '../devices/device-api.controller';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { DeviceSplitPaymentDto, SplitPaymentDto } from './dto';
-import { planSplitPayment, type SplitOrder } from './split-payment';
+import {
+  planSplitPayment as planWith,
+  steppedPart,
+  type SplitOrder,
+  type SplitOrderItem,
+  type SplitLine,
+} from './split-payment';
+import vectors from '../../common/currency/rounding-vectors.json';
 import { transactionManager } from './testing/transaction-manager';
 
 jest.mock('uuid', () => ({
@@ -56,6 +64,10 @@ function order(overrides: Partial<SplitOrder> = {}): SplitOrder {
     ...overrides,
   };
 }
+
+/** Bestehende Faelle: Euro (Schritt 0.01, nichts gerundet). */
+const planSplitPayment = (o: SplitOrder, lines: SplitLine[], amount: number) =>
+  planWith(o, lines, amount, CURRENCIES.EUR);
 
 const reason = (r: string) => ({ response: { reason: r } });
 
@@ -222,6 +234,135 @@ describe('planSplitPayment', () => {
   });
 });
 
+describe('planSplitPayment with 5-Rappen rounding (CHF)', () => {
+  const ITEMS = ['item-1', 'item-2', 'item-3'];
+
+  /** Positionen je 1 Stueck; `total` wie von applyOrderRounding. */
+  function roundedOrder(
+    prices: number[],
+    total: number,
+    roundingAmount: number,
+  ): SplitOrder {
+    return {
+      status: 'open',
+      total,
+      roundingAmount,
+      paidAmount: 0,
+      items: prices.map((price, index) => ({
+        id: ITEMS[index],
+        productName: `Artikel ${index + 1}`,
+        quantity: 1,
+        paidQuantity: 0,
+        unitPrice: price,
+        optionsPrice: 0,
+        status: 'pending',
+      })),
+    };
+  }
+
+  /** Zahlt Positionen wie die Kasse (Betrag = Summe der Positionen) und bucht. */
+  function pay(
+    o: SplitOrder,
+    ids: string[],
+    currency = CURRENCIES.CHF,
+    sent?: number,
+  ): number {
+    const itemSum = ids.reduce(
+      (sum, id) => sum + Number(o.items.find((i) => i.id === id)!.unitPrice),
+      0,
+    );
+    const plan = planWith(
+      o,
+      ids.map((orderItemId) => ({ orderItemId, quantity: 1 })),
+      sent ?? Math.round(itemSum * 100) / 100,
+      currency,
+    );
+    for (const line of plan.lines) {
+      line.item.paidQuantity = (line.item.paidQuantity ?? 0) + line.quantity;
+    }
+    o.paidAmount = Math.round((Number(o.paidAmount) + plan.amount) * 100) / 100;
+    return plan.amount;
+  }
+
+  // 4.32 + 4.32 + 3.68 = 12.32 → 12.30 (Rundung −0.02).
+  const chf = () => roundedOrder([4.32, 4.32, 3.68], 12.3, -0.02);
+
+  it('rounds each part to the step; the part that settles the order takes the remainder', () => {
+    const o = chf();
+    expect(pay(o, ['item-1'])).toBe(4.3);
+    expect(pay(o, ['item-2'])).toBe(4.3);
+    expect(pay(o, ['item-3'])).toBe(3.7);
+    expect(o.paidAmount).toBe(12.3);
+  });
+
+  it('settles with several items in the last part', () => {
+    const o = chf();
+    expect(pay(o, ['item-2'])).toBe(4.3);
+    expect(pay(o, ['item-1', 'item-3'])).toBe(8);
+    expect(o.paidAmount).toBe(12.3);
+  });
+
+  it('accepts the item sum or the rounded part from the till and books the rounded part', () => {
+    const o = chf();
+    expect(pay(o, ['item-1'], CURRENCIES.CHF, 4.32)).toBe(4.3);
+    expect(pay(o, ['item-2'], CURRENCIES.CHF, 4.3)).toBe(4.3);
+    expectReason(
+      () =>
+        planWith(
+          o,
+          [{ orderItemId: 'item-3', quantity: 1 }],
+          3.5,
+          CURRENCIES.CHF,
+        ),
+      'PAYMENT_AMOUNT_MISMATCH',
+    );
+  });
+
+  it('EUR: parts are the item sums (4.32, 4.32, 3.68)', () => {
+    const o = roundedOrder([4.32, 4.32, 3.68], 12.32, 0);
+    expect(pay(o, ['item-1'], CURRENCIES.EUR)).toBe(4.32);
+    expect(pay(o, ['item-2'], CURRENCIES.EUR)).toBe(4.32);
+    expect(pay(o, ['item-3'], CURRENCIES.EUR)).toBe(3.68);
+    expect(o.paidAmount).toBe(12.32);
+  });
+
+  it('paid parts never exceed the rounded value of the paid items (4.33 + 4.33 → 8.65, not 8.70)', () => {
+    // 4.33 + 4.33 + 3.69 = 12.35, keine Rundung.
+    const o = roundedOrder([4.33, 4.33, 3.69], 12.35, 0);
+    const first = pay(o, ['item-1']);
+    const second = pay(o, ['item-2']);
+    // Storniert man den Rest, wird die Summe neu auf 8.65 gerundet.
+    expect(Math.round((first + second) * 100)).toBe(865);
+    expect(pay(o, ['item-3'])).toBe(3.7);
+    expect(o.paidAmount).toBe(12.35);
+  });
+
+  it('with a tip the settling part pays the items; only the tip stays open, on the step', () => {
+    const o = roundedOrder([4.32, 4.32, 3.68], 13.3, -0.02);
+    expect(pay(o, ['item-1'])).toBe(4.3);
+    expect(pay(o, ['item-2'])).toBe(4.3);
+    expect(pay(o, ['item-3'])).toBe(3.7);
+    expect(o.paidAmount).toBe(12.3);
+  });
+
+  it('a part above the open balance is still rejected', () => {
+    // Rabatt 0.50: offen 11.80, die Positionen ergeben 12.30.
+    const o = roundedOrder([4.32, 4.32, 3.68], 11.8, -0.02);
+    expect(pay(o, ['item-1'])).toBe(4.3);
+    expect(pay(o, ['item-2'])).toBe(4.3);
+    expectReason(
+      () =>
+        planWith(
+          o,
+          [{ orderItemId: 'item-3', quantity: 1 }],
+          3.68,
+          CURRENCIES.CHF,
+        ),
+      'PAYMENT_EXCEEDS_REMAINING',
+    );
+  });
+});
+
 describe('DeviceSplitPaymentDto', () => {
   const valid = {
     orderId: ORDER_ID,
@@ -305,13 +446,13 @@ describe('POST /device-api/payments/split', () => {
     settings: {},
   } as unknown as Device;
 
-  function setup(current: SplitOrder) {
+  function setup(current: SplitOrder, currency: 'EUR' | 'CHF' = 'EUR') {
     const organization = {
       id: ORG_ID,
-      country: 'AT',
+      country: currency === 'CHF' ? 'CH' : 'AT',
       operatingMode: 'full',
       operatingModeLegacy: false,
-      settings: { currency: 'EUR' },
+      settings: { currency },
     } as unknown as Organization;
     const event = { id: 'event-1', status: EventStatus.ACTIVE };
     const orderRepository = {
@@ -400,6 +541,31 @@ describe('POST /device-api/payments/split', () => {
     );
   });
 
+  it('CHF: books the item sum rounded to the step (4.32 → 4.30)', async () => {
+    const chf = order({
+      total: 12.3,
+      roundingAmount: -0.02,
+    } as Partial<SplitOrder>);
+    chf.items = [
+      { ...chf.items[0], unitPrice: 4.32, quantity: 1 },
+      { ...chf.items[1], unitPrice: 7.68, optionsPrice: 0 },
+    ];
+    const t = setup(chf, 'CHF');
+    await t.controller.createSplitPayment(device, {
+      orderId: ORDER_ID,
+      amount: 4.32,
+      paymentMethod: PaymentMethod.CASH,
+      amountReceived: 5,
+      items: [{ orderItemId: ITEM_A, quantity: 1 }],
+    });
+    const created = t.paymentRepository.create.mock.calls[0][0];
+    expect(created.amount).toBe(4.3);
+    expect(created.metadata).toMatchObject({ amountReceived: 5 });
+    expect(t.orderRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ paidAmount: 4.3 }),
+    );
+  });
+
   it('reads the order with a row lock before booking', async () => {
     const t = setup(order());
     await t.controller.createSplitPayment(device, {
@@ -442,4 +608,51 @@ describe('POST /device-api/payments/split', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(t.paymentRepository.save).not.toHaveBeenCalled();
   });
+});
+
+/*
+ * Gemeinsame Vektoren fuer Server und Kassen (`cumulativeSplit` in
+ * `common/currency/rounding-vectors.json`): Positionen zu je einem Stueck,
+ * der Reihe nach einzeln bezahlt. Ein Teil, der nicht begleicht, ist
+ * abrunden(P nachher) - abrunden(P vorher); der begleichende nimmt den Rest
+ * bis zur gerundeten Summe (Warenwert + Rundung der Bestellung).
+ */
+describe('cumulative split vectors (contract with the POS)', () => {
+  it.each(vectors.cumulativeSplit)(
+    'items %p, step %p, rounding %p -> parts %p',
+    (items, step, rounding, expected) => {
+      const prices = items as number[];
+      const lines: SplitOrderItem[] = prices.map((price, index) => ({
+        id: `item-${index}`,
+        productName: `P${index}`,
+        quantity: 1,
+        paidQuantity: 0,
+        unitPrice: price,
+        optionsPrice: 0,
+        status: 'pending' as SplitOrderItem['status'],
+      }));
+      const goods = prices.reduce((sum, p) => sum + Math.round(p * 100), 0);
+      const currency = { ...CURRENCIES.EUR, roundingStep: step as number };
+      const parts: number[] = [];
+      for (const line of lines) {
+        const part = steppedPart(
+          {
+            status: 'open',
+            total: (goods + Math.round((rounding as number) * 100)) / 100,
+            paidAmount: 0,
+            roundingAmount: rounding as number,
+            items: lines,
+          },
+          new Map([[line.id, 1]]),
+          currency,
+        );
+        parts.push(part);
+        line.paidQuantity = 1;
+      }
+      expect(parts).toEqual(expected);
+      // Zusammen genau die gerundete Summe.
+      const total = parts.reduce((sum, p) => sum + Math.round(p * 100), 0);
+      expect(total).toBe(goods + Math.round((rounding as number) * 100));
+    },
+  );
 });

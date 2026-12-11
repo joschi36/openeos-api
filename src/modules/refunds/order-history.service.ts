@@ -667,6 +667,8 @@ export class OrderHistoryService {
       discountAmount: Number(order.discountAmount),
       discountReason: order.discountReason,
       pfandTotal: Number(order.pfandTotal),
+      // Rundungszeile (CHF 0.05, Design §3), in `total` enthalten.
+      roundingAmount: Number(order.roundingAmount || 0),
       isTest: order.isTest,
       eventId: order.eventId,
       readyAt: order.readyAt,

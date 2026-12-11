@@ -64,8 +64,10 @@ import { normalizeBusinessDayStartHour } from '../../common/utils/event-schedule
 import type { PfandReturnLine } from '../../database/entities/pfand-return.entity';
 import {
   buildVatReport,
+  roundingCentsByRate,
   tipsForVat,
   type RefundCompositionRecord,
+  type RoundingItemRow,
   type VatReport,
 } from './vat-report';
 
@@ -88,6 +90,11 @@ export interface SalesReport {
   cancelledOrders: number;
   /** cancelledOrders / (totalOrders + cancelledOrders), in percent. */
   cancellationRate: number;
+  /**
+   * Summe der Rundungszeilen (CHF 0.05, Design §3), in `totalRevenue`
+   * enthalten; EUR immer 0.
+   */
+  roundingTotal: number;
   /**
    * Nur wo Pfand kein Entgelt ist (Schweiz, `vatRulesFor().pfandTaxable`):
    * Pfand eingenommen, ausgezahlt und offen — nicht in der MWST. Verfallenes
@@ -224,12 +231,14 @@ const GOODWILL_TIP = `COALESCE((SELECT SUM(rf.tip_amount) FROM refunds rf WHERE 
  */
 const NET_FACTOR = `(CASE WHEN order.subtotal > 0 THEN (order.total - order.pfandTotal - order.tipAmount) / order.subtotal ELSE 0 END)`;
 /**
- * Wie `NET_FACTOR`, aber ohne die Servicegebuehr des Shops: fuer die
- * Umsatzsteuer je Satz, in der die Gebuehr eine eigene Zeile mit ihrem
- * Satz ist (`order.serviceFeeTaxRate`). Die Umsatzuebersicht rechnet die
- * Gebuehr weiter anteilig zu den Waren (sie hat dort keine eigene Zeile).
+ * Wie `NET_FACTOR`, aber ohne die Servicegebuehr des Shops und ohne die
+ * Rundung (CHF 0.05): fuer die Umsatzsteuer je Satz, in der die Gebuehr
+ * eine eigene Zeile mit ihrem Satz ist (`order.serviceFeeTaxRate`) und die
+ * Rundung wie auf dem Bon beim groessten Warenanteil steht
+ * (`roundingCentsByRate`). Die Umsatzuebersicht rechnet beides weiter
+ * anteilig zu den Waren (sie hat dort keine eigene Zeile).
  */
-const GOODS_FACTOR = `(CASE WHEN order.subtotal > 0 THEN (order.total - order.pfandTotal - order.tipAmount - order.serviceFee) / order.subtotal ELSE 0 END)`;
+const GOODS_FACTOR = `(CASE WHEN order.subtotal > 0 THEN (order.total - order.pfandTotal - order.tipAmount - order.serviceFee - order.roundingAmount) / order.subtotal ELSE 0 END)`;
 /** Noch nicht erstatteter Anteil einer Position (Kulanz nach Positionen). */
 const OPEN_SHARE = `(CASE WHEN item.quantity > 0 THEN CAST(item.quantity - item.refundedQuantity AS numeric) / item.quantity ELSE 0 END)`;
 /** Erstatteter Anteil einer Position. */
@@ -265,6 +274,7 @@ export const REPORT_MONEY_KEYS = new Set([
   'pfandReturned',
   'pfandBalance',
   'pfand',
+  'roundingTotal',
   'goods',
   'deposits',
   'depositReturns',
@@ -486,12 +496,14 @@ export class ReportsService {
         'COUNT(order.id) as "totalOrders"',
         `AVG(order.total - order.pfandTotal + ${GOODWILL_NET}) as "averageOrderValue"`,
         `SUM(order.pfandTotal + ${GOODWILL_PFAND}) as "pfandCollected"`,
+        'SUM(order.roundingAmount) as "roundingTotal"',
       ])
       .getRawOne<{
         totalRevenue: string | null;
         totalOrders: string | null;
         averageOrderValue: string | null;
         pfandCollected: string | null;
+        roundingTotal: string | null;
       }>();
 
     // Deposits paid back to guests (separate ledger), same time/event filter.
@@ -592,6 +604,7 @@ export class ReportsService {
       cancelledOrders: cancelledCount,
       cancellationRate:
         totalConsidered > 0 ? (cancelledCount / totalConsidered) * 100 : 0,
+      roundingTotal: round2(Number(result?.roundingTotal || 0)),
       ...pfand,
     };
   }
@@ -819,6 +832,18 @@ export class ReportsService {
       rules.tipsTaxable,
     );
 
+    // Rundung (CHF 0.05) je Bestellung beim groessten Warenanteil.
+    const roundingRows = await this.soldItemsQuery(organizationId, queryDto)
+      .select('order.id', 'orderId')
+      .addSelect('order.roundingAmount', 'rounding')
+      .addSelect('order.discountAmount', 'discount')
+      .addSelect('item.taxRate', 'rate')
+      .addSelect('item.totalPrice', 'totalPrice')
+      .addSelect('item.createdAt', 'createdAt')
+      .addSelect('item.id', 'itemId')
+      .andWhere('order.roundingAmount <> 0')
+      .getRawMany<RoundingItemRow>();
+
     const tokens = await this.vatTokenFigures(
       organizationId,
       queryDto,
@@ -831,7 +856,10 @@ export class ReportsService {
       tips: { clubByRate, employeeCents },
       tokens,
       sales: {
-        goodsByRate: addRateMaps(toMap(goodsRows), toMap(feeRows)),
+        goodsByRate: addRateMaps(
+          addRateMaps(toMap(goodsRows), toMap(feeRows)),
+          roundingCentsByRate(roundingRows),
+        ),
         depositsByRate: toMap(depositRows),
       },
       goodwillRefunds: refundRows.map(

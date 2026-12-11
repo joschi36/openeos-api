@@ -115,6 +115,8 @@ export interface OrderExportRow {
   discount_amount: string | number;
   pfand_total: string | number;
   tip_amount: string | number;
+  /** Rundung auf den Schritt der Waehrung (CHF 0.05), in `total` enthalten. */
+  rounding_amount: string | number;
   total: string | number;
   paid_amount: string | number;
   refunded_amount: string | number;
@@ -294,6 +296,12 @@ export const ORDER_COLUMNS: ReadonlyArray<CsvColumn<OrderExportRow>> = [
     money: true,
     value: (_r, { currency }) => csvText(currency ?? 'EUR'),
   },
+  // Rundung (CHF 0.05, Design §3), in „Gesamt“ enthalten; EUR immer 0,00.
+  {
+    header: 'Rundung',
+    money: true,
+    value: (r) => csvMoney(r.rounding_amount ?? 0),
+  },
 ];
 
 /** Spalten der Datei „Positionen“ (eine Zeile je Bestellposition). */
@@ -380,7 +388,8 @@ export interface OrdersExport {
 const ORDER_SQL = `
   SELECT o.id, o.order_number, o.daily_number, o.created_at, o.status,
          o.payment_status, o.source, o.fulfillment_type, o.table_number,
-         o.subtotal, o.discount_amount, o.pfand_total, o.tip_amount, o.total,
+         o.subtotal, o.discount_amount, o.pfand_total, o.tip_amount,
+         o.rounding_amount, o.total,
          o.paid_amount, o.refunded_amount, o.tax_total, o.is_test,
          o.customer_name, o.notes, o.closed_without_payment_at,
          e.name AS event_name, d.name AS device_name,

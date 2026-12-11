@@ -73,6 +73,7 @@ import {
   allocateOrderNumbers,
 } from '../../orders/order-numbering';
 import { orderStatusFromItems } from '../../orders/order-status';
+import { applyOrderRounding } from '../../orders/order-totals';
 import { OrganizationsService } from '../../organizations/organizations.service';
 import { orderTaxTotal } from '../../print-jobs/receipt-tax.util';
 import { PinCredentialsService } from '../../waiters/pin-credentials.service';
@@ -845,8 +846,10 @@ export class DemoEventService {
     const { organization, event, content, products, mode } = input;
     const ordersOnly = mode === 'orders_only';
     const vatExempt = organization.settings?.vatExempt;
-    // Laenderregeln (CH: Pfand ohne MWST) wie an der Kasse (Design §4a).
+    // Laenderregeln (CH: Pfand ohne MWST) und 5-Rappen-Rundung wie an der
+    // Kasse (Design §3, §4a).
     const rules = vatRulesFor(organization.country);
+    const currency = orgCurrency(organization);
     const plans = planDemoOrders({
       now: input.now,
       dayStart: input.dayStart,
@@ -950,8 +953,24 @@ export class DemoEventService {
       const pfandTotal = round2(
         items.reduce((s, i) => s + Number(i.depositAmount) * i.quantity, 0),
       );
-      const total = round2(subtotal + pfandTotal);
-      const taxTotal = orderTaxTotal(items, 0, vatExempt, rules, null);
+      const totals = orderRepo.create({
+        subtotal,
+        discountAmount: 0,
+        pfandTotal,
+        serviceFee: 0,
+        tipAmount: 0,
+      } as Partial<Order>);
+      applyOrderRounding(totals, currency);
+      const total = Number(totals.total);
+      const roundingAmount = Number(totals.roundingAmount);
+      const taxTotal = orderTaxTotal(
+        items,
+        0,
+        vatExempt,
+        rules,
+        null,
+        roundingAmount,
+      );
       const allDelivered = items.every(
         (i) => i.status === OrderItemStatus.DELIVERED,
       );
@@ -987,6 +1006,7 @@ export class DemoEventService {
           source: OrderSource.POS,
           subtotal,
           taxTotal,
+          roundingAmount,
           total,
           paidAmount: paid ? total : 0,
           tipAmount: 0,

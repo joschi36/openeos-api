@@ -169,6 +169,30 @@ describe('SumUp admin endpoints (SumUpService)', () => {
     );
   });
 
+  it('refuses a CHF reader checkout off the 0.05 step before charging', async () => {
+    const { service, api } = setup(
+      true,
+      [{ id: 'e1', status: EventStatus.ACTIVE }],
+      'CHF',
+    );
+
+    const call = service.initiateCheckout(ORG_ID, 'r1', 10.02, user);
+    await expect(call).rejects.toBeInstanceOf(BadRequestException);
+    await expect(call).rejects.toMatchObject({
+      response: { code: 'AMOUNT_NOT_ON_STEP', params: { field: 'amount' } },
+    });
+    expect(api.initiateCheckout).not.toHaveBeenCalled();
+  });
+
+  it('EUR reader checkout: any cent amount is fine', async () => {
+    const { service, api } = setup(true, [
+      { id: 'e1', status: EventStatus.ACTIVE },
+    ]);
+
+    await service.initiateCheckout(ORG_ID, 'r1', 10.02, user);
+    expect(api.initiateCheckout).toHaveBeenCalledTimes(1);
+  });
+
   describe('test connection: merchant account currency', () => {
     it('refuses an EUR merchant account for a CHF organization', async () => {
       const { service, api, query } = setup(true, [], 'CHF');
@@ -348,6 +372,17 @@ describe('SumUp device endpoints (DeviceApiController)', () => {
       'reader-1',
       { amount: 10, currency: 'CHF' },
     );
+  });
+
+  it('refuses a CHF POS checkout off the 0.05 step before charging', async () => {
+    const { controller, api } = setup(true, EventStatus.ACTIVE, 'CHF');
+
+    const call = controller.initiateSumupCheckout(device, { amount: 10.02 });
+    await expect(call).rejects.toBeInstanceOf(BadRequestException);
+    await expect(call).rejects.toMatchObject({
+      response: { code: 'AMOUNT_NOT_ON_STEP', params: { field: 'amount' } },
+    });
+    expect(api.initiateCheckout).not.toHaveBeenCalled();
   });
 
   it('EUR organization: an old POS sending EUR is charged in EUR', async () => {

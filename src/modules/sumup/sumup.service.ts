@@ -25,7 +25,7 @@ import { OrganizationRole } from '../../database/entities/user-organization.enti
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import { SumUpApiService, type SumUpOnlineCheckout } from './sumup-api.service';
 import type { SumUpCredentials } from './interfaces/sumup.interfaces';
-import { orgCurrency } from '../../common/currency';
+import { assertOnStep, currencyOf, orgCurrency } from '../../common/currency';
 import { assertIntegrationEnabled } from '../integrations/integration-catalog';
 import {
   OPERATING_MODE_SELECT,
@@ -294,6 +294,8 @@ export class SumUpService {
     assertSumUpAllowedInMode(currentEventStatus(effective));
     const credentials = await this.getCredentials(organizationId);
     const { currency } = credentials;
+    // Vor dem Belasten der Karte: Betrag auf dem Schritt der Waehrung.
+    assertOnStep(amount, currencyOf(currency), 'amount');
 
     this.logger.log(
       `Initiating SumUp checkout on reader ${readerId} for ${amount} ${currency}`,

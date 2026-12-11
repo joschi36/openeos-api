@@ -36,6 +36,8 @@ export interface ReceiptDocument {
     name: string;
     address: string | null;
     phone: string | null;
+    /** MWST-Nummer eingetragener Schweizer Organisationen (Art. 26 MWSTG). */
+    vatNumber?: string | null;
   };
   tableNumber: string | null;
   /** Nur, wenn die Bon-Vorlage „Bedienung“ druckt. */
@@ -52,6 +54,10 @@ export interface ReceiptDocument {
   taxLines: ReceiptTaxLine[];
   /** Kleinunternehmer: Hinweis auf die Steuerbefreiung (§ 34a UStDV). */
   vatExemptNotice: string | null;
+  /** Steuerwort der MwSt-Zeilen: „MWST“ in der Schweiz; fehlt: „MwSt“. */
+  taxLabel?: string;
+  /** Rundung (CHF 0.05), steckt in `total`; fehlt, wenn 0 (immer bei EUR). */
+  rounding?: number;
   total: number;
   /** Mit Wertmarken bezahlt: „3 x 2,00 EUR 2-€-Marke“ je Typ, Hinweis zur USt. */
   tokens?: { label: string; amount: number }[];
@@ -96,7 +102,10 @@ export function receiptDocumentFromPayload(
     name?: string;
     address?: string;
     phone?: string;
+    vat_number?: string;
   };
+  const vatNumber = str(org.vat_number);
+  const taxLabel = str(payload.tax_label);
   const items = Array.isArray(payload.items)
     ? (payload.items as Record<string, unknown>[])
     : [];
@@ -113,6 +122,7 @@ export function receiptDocumentFromPayload(
   const tip = num(payload.tip_amount);
   const serviceFee = num(payload.service_fee);
   const change = num(payload.change);
+  const rounding = num(payload.rounding_amount);
   return {
     orderId: str(payload.order_id) ?? '',
     orderNumber: str(payload.order_number) ?? '',
@@ -124,6 +134,7 @@ export function receiptDocumentFromPayload(
       name: str(org.name) ?? 'OpenEOS',
       address: str(org.address),
       phone: str(org.phone),
+      ...(vatNumber ? { vatNumber } : {}),
     },
     tableNumber: str(payload.table_number),
     waiterName: options.showWaiter ? str(payload.waiter_name) : null,
@@ -141,6 +152,8 @@ export function receiptDocumentFromPayload(
       ? (payload.tax_lines as ReceiptTaxLine[])
       : [],
     vatExemptNotice: str(payload.vat_exempt_notice),
+    ...(taxLabel ? { taxLabel } : {}),
+    ...(rounding ? { rounding } : {}),
     total: num(payload.total) ?? 0,
     ...(Array.isArray(payload.tokens) && payload.tokens.length > 0
       ? {

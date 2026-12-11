@@ -8,7 +8,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { PrintTemplate, User, UserOrganization } from '../../database/entities';
+import {
+  Organization,
+  PrintTemplate,
+  User,
+  UserOrganization,
+} from '../../database/entities';
 import { PrintTemplateType } from '../../database/entities/print-template.entity';
 import { OrganizationRole } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
@@ -41,10 +46,14 @@ export class PrintTemplatesService {
       const all = await this.printTemplateRepository.find({
         where: { organizationId },
       });
+      const organization = await this.printTemplateRepository.manager.findOne(
+        Organization,
+        { where: { id: organizationId }, select: ['id', 'country'] },
+      );
       // Wie GET /device-api/templates: mit TSE-Block, Zahlart-Anzeigename
       // und den mitgelieferten Vorlagen (sonst fehlte eigenen Bons bis zum
       // Neustart des Agenten der TSE-Block).
-      const templates = agentTemplateMap(all);
+      const templates = agentTemplateMap(all, organization?.country);
       this.gatewayService.pushTemplatesToAgents(organizationId, templates);
     } catch (err) {
       this.logger.warn(

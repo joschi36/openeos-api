@@ -40,6 +40,10 @@ import { CreateProductDto, UpdateProductDto, AdjustStockDto } from './dto';
 import { ImportProductsDto } from './dto/import-products.dto';
 import { parseProductCsv, serializeProductCsv } from './product-csv';
 import {
+  assertProductAmountsOnStep,
+  csvRowStepProblem,
+} from './product-amount-step';
+import {
   assertReferencesInOrganization,
   type ReferenceCheck,
 } from '../../common/utils/organization-references';
@@ -99,6 +103,7 @@ export class ProductsService {
       'products',
     );
     await this.assertTaxRateAllowed(event.organizationId, createDto.taxRate);
+    await this.assertAmountsOnStep(event.organizationId, [createDto]);
     await this.assertReferences(event, [createDto]);
 
     const product = this.productRepository.create({
@@ -180,6 +185,7 @@ export class ProductsService {
       'products',
     );
     await this.assertTaxRateAllowed(event.organizationId, updateDto.taxRate);
+    await this.assertAmountsOnStep(event.organizationId, [updateDto]);
     await this.assertReferences(event, [updateDto]);
 
     const product = await this.findOne(eventId, productId, user);
@@ -237,6 +243,10 @@ export class ProductsService {
       const allowed = await this.allowedTaxRates(event.organizationId);
       for (const rate of rates) assertTaxRateIn(allowed, rate);
     }
+    await this.assertAmountsOnStep(
+      event.organizationId,
+      [...batch.create, ...batch.update].map(({ dto }) => dto),
+    );
     // Kategorien prueft die Transaktion (dort entstehen auch neue);
     // Pfand-Typ und Station muessen schon vorher passen.
     await this.assertReferences(
@@ -592,9 +602,11 @@ export class ProductsService {
       let action: 'create' | 'update' | 'skip' | 'error';
       let message: string | undefined;
 
-      if (row.error) {
+      // CHF: Preis, Pfand und Aufpreise in 0.05-Schritten (Design §3).
+      const error = row.error ?? csvRowStepProblem(row, currency);
+      if (error) {
         action = 'error';
-        message = row.error;
+        message = error;
       } else {
         const catKey = row.category.trim().toLowerCase();
         if (!categoryByName.has(catKey) && !seenNewCategory.has(catKey)) {
@@ -865,8 +877,8 @@ export class ProductsService {
   }
 
   /**
-   * Waehrung der Organisation (z. B. fuer die Pfand-Bezeichnung beim
-   * CSV-Import).
+   * Waehrung der Organisation (Schritt fuer Preise). Auch fuer die
+   * Vorschau von `upsert_products`, damit sie dieselbe Pruefung macht.
    */
   async currencyFor(organizationId: string): Promise<CurrencyDefinition> {
     return orgCurrency(
@@ -875,6 +887,22 @@ export class ProductsService {
         select: { id: true, settings: true },
       }),
     );
+  }
+
+  /**
+   * CHF: Preis und Aufpreise in 0.05-Schritten (Design §3). Die
+   * Organisation wird nur geladen, wenn ein Betrag mitkommt.
+   */
+  private async assertAmountsOnStep(
+    organizationId: string,
+    dtos: readonly { price?: unknown; options?: unknown }[],
+  ): Promise<void> {
+    const withAmounts = dtos.filter(
+      (dto) => dto.price !== undefined || dto.options !== undefined,
+    );
+    if (withAmounts.length === 0) return;
+    const currency = await this.currencyFor(organizationId);
+    for (const dto of withAmounts) assertProductAmountsOnStep(dto, currency);
   }
 
   /**

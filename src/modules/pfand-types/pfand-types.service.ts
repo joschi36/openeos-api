@@ -16,6 +16,7 @@ import {
   OrganizationRole,
 } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { assertOnStep, orgCurrency } from '../../common/currency';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { TaxRatesService } from '../tax-rates/tax-rates.service';
 import { CreatePfandTypeDto, UpdatePfandTypeDto } from './dto';
@@ -39,6 +40,8 @@ export class PfandTypesService {
   ): Promise<PfandType> {
     await this.checkPermission(organizationId, user.id);
     const organization = await this.loadOrganization(organizationId);
+    // CHF: Pfand in 0.05-Schritten (Design §3).
+    assertOnStep(createDto.amount, orgCurrency(organization), 'amount');
     const vatRate =
       (await this.resolveVatRate(organization, createDto.vatRate)) ?? 0;
 
@@ -137,6 +140,9 @@ export class PfandTypesService {
 
     const pfandType = await this.findOne(organizationId, pfandTypeId, user);
     const organization = await this.loadOrganization(organizationId);
+    if (updateDto.amount !== undefined) {
+      assertOnStep(updateDto.amount, orgCurrency(organization), 'amount');
+    }
     const vatRate = await this.resolveVatRate(
       organization,
       updateDto.vatRate,

@@ -94,7 +94,13 @@ import {
   orderTaxTotal,
 } from '../print-jobs/receipt-tax.util';
 import { serviceFeeOf } from '../refunds/refund-calc';
-import { orgCurrency } from '../../common/currency';
+import {
+  assertFieldsOnStep,
+  assertOnStep,
+  orgCurrency,
+  type CurrencyDefinition,
+} from '../../common/currency';
+import { applyOrderRounding } from '../orders/order-totals';
 import {
   vatRulesFor,
   type CountryVatRules,
@@ -116,6 +122,7 @@ import {
 } from '../../common/utils/sumup-test-mode.util';
 import { resolveOrderingMode } from '../../common/utils/ordering-mode';
 import {
+  CHARGED_PAYMENT_METHODS,
   PaymentsBatchService,
   type SettledBatch,
 } from '../payments/payments-batch.service';
@@ -453,8 +460,12 @@ export class DeviceApiController {
     const templates = await this.printTemplateRepository.find({
       where: { organizationId },
     });
+    const organization = await this.organizationRepository.findOne({
+      where: { id: organizationId },
+      select: ['id', 'country'],
+    });
 
-    const templateMap = agentTemplateMap(templates);
+    const templateMap = agentTemplateMap(templates, organization?.country);
 
     return {
       data: {
@@ -757,6 +768,11 @@ export class DeviceApiController {
         createDto.payment.paymentMethod,
       );
     }
+    // CHF: Trinkgeld und eingetippter Rabatt in 0.05-Schritten (Design §3);
+    // die Zahlung prueft PaymentsBatchService.settle. Mit schon belasteter
+    // Karte (SumUp, fremdes Kartengeraet) nie ablehnen: settle bucht wie
+    // belastet.
+    await this.assertOrderInputsOnStep(organizationId, createDto);
 
     // Bestellung, Positionen, Bestand und Summen in einer Transaktion:
     // scheitert eine Position (Bestand, Produkt), bleibt keine leere
@@ -852,6 +868,7 @@ export class DeviceApiController {
               order.id,
               organization?.settings?.vatExempt,
               vatRules,
+              orgCurrency(organization),
             );
           }
 
@@ -1193,6 +1210,14 @@ export class DeviceApiController {
     assertTestPaymentAllowed(createDto.paymentMethod, [order]);
 
     const remainingAmount = Number(order.total) - Number(order.paidAmount);
+    // CHF: freier Teilbetrag und erhaltenes Bargeld in 0.05-Schritten —
+    // auch der Rest: die Teilung nach Positionen rundet ihre Teile, jeder
+    // offene Betrag liegt auf dem Schritt.
+    const currency = await this.currencyOf(organizationId);
+    assertOnStep(createDto.amount, currency, 'amount');
+    if (createDto.amountReceived !== undefined) {
+      assertOnStep(createDto.amountReceived, currency, 'amountReceived');
+    }
     if (createDto.amount > remainingAmount + 0.01) {
       throw new BadRequestException({
         code: ErrorCodes.VALIDATION_ERROR,
@@ -1320,6 +1345,11 @@ export class DeviceApiController {
       createDto.paymentMethod,
     );
     const provider = this.getProviderForMethod(createDto.paymentMethod);
+    // CHF: Teile auf 0.05 gerundet, erhaltenes Bargeld ebenso.
+    const currency = await this.currencyOf(organizationId);
+    if (createDto.amountReceived !== undefined) {
+      assertOnStep(createDto.amountReceived, currency, 'amountReceived');
+    }
 
     /* Pruefen und Buchen in einer Transaktion mit gesperrter Bestellung:
        zwei Kassen, die gleichzeitig dieselben Positionen kassieren, sehen
@@ -1362,6 +1392,7 @@ export class DeviceApiController {
           locked,
           createDto.items,
           createDto.amount,
+          currency,
         );
         await this.assertSumUpAllowedForOrder(locked, createDto.paymentMethod);
 
@@ -1581,7 +1612,10 @@ export class DeviceApiController {
 
     // Waehrung der Organisation, nie die der Kasse: `body.currency` ist
     // veraltet und wird ignoriert (aeltere Kassen schicken fest `EUR`).
+    // Der Betrag liegt auf dem Schritt der Waehrung (CHF 0.05), bevor die
+    // Karte belastet wird.
     const currency = orgCurrency(organization);
+    assertOnStep(body.amount, currency, 'amount');
     const result = await this.sumupApiService.initiateCheckout(
       sumupSettings.apiKey,
       sumupSettings.merchantCode,
@@ -2217,6 +2251,7 @@ export class DeviceApiController {
     orderId: string,
     vatExempt: boolean | undefined,
     vatRules: CountryVatRules,
+    currency: CurrencyDefinition,
   ): Promise<void> {
     const order = await manager.findOne(Order, {
       where: { id: orderId },
@@ -2247,12 +2282,8 @@ export class DeviceApiController {
       subtotal,
     );
     order.discountAmount = effectiveDiscount;
-    order.total =
-      subtotal -
-      effectiveDiscount +
-      Number(order.tipAmount || 0) +
-      pfandTotal +
-      Number(order.serviceFee || 0);
+    // CHF vor dem Trinkgeld auf 0.05 gerundet (Rundungszeile, Design §3).
+    applyOrderRounding(order, currency);
 
     // Wie in OrdersService.recalculateOrderTotals: enthaltene Steuer,
     // dieselbe Rechnung wie auf dem Bon.
@@ -2262,6 +2293,7 @@ export class DeviceApiController {
       vatExempt,
       vatRules,
       serviceFeeOf(order),
+      order.roundingAmount,
     );
 
     await manager.save(order);
@@ -2315,6 +2347,37 @@ export class DeviceApiController {
         where: { id: organizationId },
         select: OPERATING_MODE_SELECT,
       }),
+    );
+  }
+
+  private async currencyOf(
+    organizationId: string,
+  ): Promise<CurrencyDefinition> {
+    return orgCurrency(
+      await this.organizationRepository.findOne({
+        where: { id: organizationId },
+        select: { id: true, settings: true },
+      }),
+    );
+  }
+
+  /**
+   * CHF: Trinkgeld und Rabatt einer neuen Bestellung in 0.05-Schritten —
+   * 400 AMOUNT_NOT_ON_STEP, solange kein Geld geflossen ist. Eine schon
+   * belastete Karte (`CHARGED_PAYMENT_METHODS`) wird nie abgelehnt.
+   */
+  private async assertOrderInputsOnStep(
+    organizationId: string,
+    dto: Pick<CreateDeviceOrderDto, 'tipAmount' | 'discountAmount' | 'payment'>,
+  ): Promise<void> {
+    if (!dto.tipAmount && !dto.discountAmount) return;
+    if (dto.payment && CHARGED_PAYMENT_METHODS.has(dto.payment.paymentMethod)) {
+      return;
+    }
+    assertFieldsOnStep(
+      dto,
+      ['tipAmount', 'discountAmount'],
+      await this.currencyOf(organizationId),
     );
   }
 

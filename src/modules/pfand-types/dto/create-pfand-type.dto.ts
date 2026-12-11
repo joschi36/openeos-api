@@ -19,7 +19,8 @@ export class CreatePfandTypeDto {
 
   @ApiProperty({
     example: 2.0,
-    description: 'Pfandbetrag pro Einheit in der Währung der Organisation',
+    description:
+      'Pfandbetrag pro Einheit in der Währung der Organisation (CHF: Vielfaches von 0.05, sonst 400 AMOUNT_NOT_ON_STEP)',
   })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

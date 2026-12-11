@@ -35,6 +35,7 @@ import {
 import { DeploymentService } from '../../common/services/deployment.service';
 import { OrganizationRole } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { assertOnStep, orgCurrency } from '../../common/currency';
 import {
   PaginationDto,
   PaginatedResult,
@@ -70,6 +71,15 @@ import {
 import { EventPhaseInfo } from '../../common/utils/event-phase.util';
 import { assertNotDemoEvent } from './demo-event.policy';
 import { DemoEventService } from './demo/demo-event.service';
+
+/** Gesendete Servicegebuehr (`settings.shop.serviceFee`) als Zahl, sonst undefined. */
+function serviceFeeOfPatch(patch: EventSettings): number | undefined {
+  const shop = patch.shop as unknown;
+  if (!shop || typeof shop !== 'object') return undefined;
+  const fee = (shop as { serviceFee?: unknown }).serviceFee;
+  if (fee === undefined || fee === null || fee === '') return undefined;
+  return Number(fee);
+}
 
 @Injectable()
 export class EventsService {
@@ -269,10 +279,17 @@ export class EventsService {
         ? new Date(createDto.endDate)
         : startDate;
     this.assertChronological(startDate, endDate);
+    const requested = (createDto.settings || {}) as EventSettings;
+    if (serviceFeeOfPatch(requested) !== undefined) {
+      this.assertServiceFeeOnStep(
+        await this.eventPhase.loadOrganization(organizationId),
+        requested,
+      );
+    }
     const settings = await this.withTablesSettings(
       organizationId,
       {},
-      (createDto.settings || {}) as EventSettings,
+      requested,
     );
     // `demo` setzt nur der Server (Demo-Veranstaltung).
     delete settings.demo;
@@ -726,6 +743,10 @@ export class EventsService {
     if (venue !== undefined) event.venue = venue;
     let settingsChanged = false;
     if (updateDto.settings) {
+      this.assertServiceFeeOnStep(
+        organization,
+        updateDto.settings as EventSettings,
+      );
       const withTables = await this.withTablesSettings(
         organizationId,
         event.settings ?? {},
@@ -832,6 +853,16 @@ export class EventsService {
     if (until !== null && until <= now.getTime()) {
       throw this.datesLockedError(info);
     }
+  }
+
+  /** CHF: feste Servicegebuehr des Shops in 0.05-Schritten (Design §3). */
+  private assertServiceFeeOnStep(
+    organization: { settings?: { currency?: string } | null } | null,
+    patch: EventSettings,
+  ): void {
+    const fee = serviceFeeOfPatch(patch);
+    if (fee === undefined) return;
+    assertOnStep(fee, orgCurrency(organization), 'serviceFee');
   }
 
   /**

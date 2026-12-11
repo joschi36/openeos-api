@@ -222,12 +222,16 @@ export function mcpDocsFor(
 ): McpDoc[] {
   const { currency } = org;
   if (currency.code === 'EUR' && org.pfandTaxable) return MCP_DOCS;
+  const step = currency.roundingStep.toFixed(currency.minorUnits);
   return MCP_DOCS.map((doc) => {
     if (doc.slug !== 'produkte') return doc;
     let text = doc.text;
     if (currency.code !== 'EUR') {
       text = text
-        .replace(PRICE_EUR, `**Preis** (Pflicht, brutto in ${currency.code})`)
+        .replace(
+          PRICE_EUR,
+          `**Preis** (Pflicht, brutto in ${currency.code}; Preise, Aufpreise und Pfand als Vielfaches von ${step})`,
+        )
         .replace(PFAND_EXAMPLE_EUR, `„Becher“ ${formatMoney(2, currency)}`);
     }
     if (!org.pfandTaxable) text = text.replace(PFAND_VAT_DE, PFAND_VAT_CH);

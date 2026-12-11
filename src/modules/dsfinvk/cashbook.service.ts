@@ -71,6 +71,12 @@ export interface CashSummary {
   tokenSales: number;
   tokenBuybacks: number;
   differences: number;
+  /**
+   * Rundung (CHF 0.05, Design §3) der Bestellungen, die an diesem
+   * Geschaeftstag (bzw. an diesem Geraet) bar bezahlt wurden —
+   * nachrichtlich, steckt schon in `cashSales`; EUR immer 0.
+   */
+  roundingTotal: number;
   /** Soll-Bestand = Summe aller Bargeldbewegungen des Geschaeftstags. */
   expected: number;
   lastCount: { at: string; counted: number; difference: number } | null;
@@ -416,6 +422,18 @@ export class CashbookService {
         params,
       ),
     );
+    // Rundung der bar bezahlten Bestellungen (nachrichtlich).
+    const [rounding] = rowsOf<{ v: string }>(
+      await this.dataSource.query(
+        `SELECT COALESCE(SUM(o.rounding_amount), 0) AS v FROM orders o
+        WHERE o.organization_id = $1 AND o.is_test = false AND o.status <> 'cancelled'
+          AND o.rounding_amount <> 0
+          AND EXISTS (SELECT 1 FROM payments p
+            WHERE p.order_id = o.id AND p.payment_method = 'cash'
+              AND p.status IN ('captured', 'refunded') AND p.created_at >= $2 AND p.created_at < $3${device('p.processed_by_device_id')})`,
+        params,
+      ),
+    );
     // Barauszahlung von Kartentrinkgeld an angestellte Bedienungen.
     const [tipPayoutRow] = rowsOf<{ v: string }>(
       await this.dataSource.query(
@@ -504,6 +522,7 @@ export class CashbookService {
         tokenSales: euros(tokenSales),
         tokenBuybacks: euros(tokenBuybacks),
         differences: euros(differences),
+        roundingTotal: euros(toCents(rounding?.v)),
         expected: euros(expected),
         lastCount: lastCount
           ? {

@@ -17,6 +17,8 @@ import {
   OrganizationRole,
 } from '../../database/entities/user-organization.entity';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
+import { assertOnStep, orgCurrency } from '../../common/currency';
+import { Organization } from '../../database/entities/organization.entity';
 import { CreateDiscountVoucherDto, UpdateDiscountVoucherDto } from './dto';
 
 @Injectable()
@@ -36,13 +38,15 @@ export class DiscountVouchersService {
     user: User,
   ): Promise<DiscountVoucher> {
     await this.checkPermission(organizationId, user.id);
+    const amount = this.normalizeAmount(createDto.type, createDto.amount);
+    if (amount !== null) await this.assertOnStep(organizationId, amount);
 
     const voucher = this.discountVoucherRepository.create({
       organizationId,
       name: createDto.name,
       description: createDto.description ?? null,
       type: createDto.type,
-      amount: this.normalizeAmount(createDto.type, createDto.amount),
+      amount,
       isActive: createDto.isActive ?? true,
       allowMultiplePerOrder: createDto.allowMultiplePerOrder ?? false,
       sortOrder: createDto.sortOrder ?? 0,
@@ -125,6 +129,10 @@ export class DiscountVouchersService {
           ? updateDto.amount
           : (voucher.amount ?? undefined);
       voucher.amount = this.normalizeAmount(nextType, nextAmount);
+      // Nur ein gesendeter Betrag wird geprueft (alte Betraege bleiben).
+      if (voucher.amount !== null && updateDto.amount !== undefined) {
+        await this.assertOnStep(organizationId, voucher.amount);
+      }
     }
     voucher.type = nextType;
 
@@ -165,6 +173,18 @@ export class DiscountVouchersService {
       });
     }
     return amount;
+  }
+
+  /** CHF: fester Rabatt in 0.05-Schritten (Design §3). */
+  private async assertOnStep(
+    organizationId: string,
+    amount: number,
+  ): Promise<void> {
+    const organization = await this.discountVoucherRepository.manager.findOne(
+      Organization,
+      { where: { id: organizationId }, select: { id: true, settings: true } },
+    );
+    assertOnStep(amount, orgCurrency(organization), 'amount');
   }
 
   private async checkMembership(

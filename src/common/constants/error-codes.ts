@@ -83,6 +83,10 @@ export const ErrorCodes = {
   // Wertmarken in Deutschland nur mit aktiver Cloud-TSE (Kassenfunktion).
   TSE_REQUIRED_FOR_TOKENS: 'TSE_REQUIRED_FOR_TOKENS',
 
+  // Betrag nicht auf dem Schritt der Waehrung (CHF 0.05) — 400,
+  // params.field und params.step (Design §3)
+  AMOUNT_NOT_ON_STEP: 'AMOUNT_NOT_ON_STEP',
+
   // Stripe Errors
   STRIPE_NOT_CONFIGURED: 'STRIPE_NOT_CONFIGURED',
   STRIPE_API_ERROR: 'STRIPE_API_ERROR',
@@ -335,6 +339,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   [ErrorCodes.DSFINVK_NO_CLOSINGS]:
     'Für diesen Zeitraum gibt es keinen Kassenabschluss',
   [ErrorCodes.CASHBOOK_AMOUNT_INVALID]: 'Bitte gib einen gültigen Betrag an',
+  [ErrorCodes.AMOUNT_NOT_ON_STEP]:
+    'Der Betrag muss ein Vielfaches der kleinsten Münze sein',
   [ErrorCodes.CASHBOOK_TYPE_INVALID]: 'Unbekannte Kassenbuch-Buchung',
   [ErrorCodes.WEBHOOKS_DISABLED]:
     'Webhooks sind auf diesem Server ausgeschaltet',

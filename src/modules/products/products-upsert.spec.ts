@@ -233,6 +233,32 @@ describe('ProductsService.upsertMany', () => {
     expect(committed.products).toHaveLength(0);
   });
 
+  it('refuses CHF prices off the 0.05 step before writing anything', async () => {
+    const { service, committed, transaction } = setup({
+      seeded: true,
+      country: 'CH',
+      settings: { vatExempt: false, currency: 'CHF' },
+    });
+    await expect(
+      service.upsertMany(
+        EVENT,
+        batch({
+          newCategories: [],
+          create: [{ dto: { name: 'A', price: 4.35, categoryId: CAT } }],
+          update: [{ id: PROD, dto: { price: 4.32 } }],
+        }),
+        user,
+      ),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'AMOUNT_NOT_ON_STEP',
+        params: { field: 'price', step: 0.05 },
+      },
+    });
+    expect(transaction).not.toHaveBeenCalled();
+    expect(committed.products).toHaveLength(0);
+  });
+
   it('checks the products permission first', async () => {
     const { service, transaction } = setup({
       membership: { role: 'member', permissions: {} },

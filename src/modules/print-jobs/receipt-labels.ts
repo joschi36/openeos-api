@@ -1,3 +1,7 @@
+import {
+  swissVatNumber,
+  usesSwissVatNumber,
+} from '../../common/vat/vat-number';
 import type { OrganizationSettings } from '../../database/entities/organization.entity';
 
 /**
@@ -53,15 +57,38 @@ export function formatOrganizationAddress(
   return text || undefined;
 }
 
+/**
+ * MWST-Nummer fuer den Bonkopf (Art. 26 Abs. 2 lit. a MWSTG): nur bei
+ * Schweizer Organisationen, die ausdruecklich steuerpflichtig sind
+ * (`vatExempt: false`) und eine `vatId` haben — gueltige Nummern in der
+ * Form `CHE-123.456.789 MWST`, sonst wie gespeichert. Nicht eingetragene
+ * Organisationen duerfen nicht auf die MWST hinweisen (Art. 27). Deutsche
+ * Bons drucken keine Nummer (unveraendert).
+ */
+function receiptVatNumber(org: {
+  country?: string | null;
+  settings?: Partial<OrganizationSettings> | null;
+}): string | undefined {
+  if (!usesSwissVatNumber(org.country)) return undefined;
+  if (org.settings?.vatExempt !== false) return undefined;
+  const raw = (org.settings as { vatId?: unknown } | null | undefined)?.vatId;
+  const vatId = typeof raw === 'string' ? raw.trim() : '';
+  if (!vatId) return undefined;
+  return swissVatNumber(vatId) ?? vatId;
+}
+
 /** `organization`-Block im Druckauftrag (Kopf von Bon und Gegenbeleg). */
 export function organizationPrintBlock(org: {
   name: string;
+  country?: string | null;
   settings?: Partial<OrganizationSettings> | null;
-}): { name: string; address?: string; phone?: string } {
+}): { name: string; address?: string; phone?: string; vat_number?: string } {
   const phone = org.settings?.contact?.phone?.trim();
+  const vatNumber = receiptVatNumber(org);
   return {
     name: org.name,
     address: formatOrganizationAddress(org.settings?.address),
     phone: phone || undefined,
+    ...(vatNumber ? { vat_number: vatNumber } : {}),
   };
 }

@@ -1,4 +1,4 @@
-import { buildVatReport, tipsForVat } from './vat-report';
+import { buildVatReport, roundingCentsByRate, tipsForVat } from './vat-report';
 
 describe('buildVatReport (Umsatzsteuer je Satz)', () => {
   const sales = {
@@ -196,5 +196,64 @@ describe('tipsForVat', () => {
     const { clubByRate, employeeCents } = tipsForVat(orders, false);
     expect(clubByRate.size).toBe(0);
     expect(employeeCents).toBe(250);
+  });
+});
+
+describe('roundingCentsByRate', () => {
+  it('puts each order rounding at its largest goods share (like the receipt)', () => {
+    const at = new Date('2026-12-01T12:00:00Z');
+    const map = roundingCentsByRate([
+      // 7,11 @ 8,1 % > 5,22 @ 2,6 % → +0,02 bei 8,1 %
+      {
+        orderId: 'a',
+        rounding: '0.02',
+        discount: '0',
+        rate: '8.1',
+        totalPrice: '7.11',
+        createdAt: at,
+        itemId: '1',
+      },
+      {
+        orderId: 'a',
+        rounding: '0.02',
+        discount: '0',
+        rate: '2.6',
+        totalPrice: '5.22',
+        createdAt: at,
+        itemId: '2',
+      },
+      // Gleichstand: erste Position (2,6 %) traegt −0,02
+      {
+        orderId: 'b',
+        rounding: '-0.02',
+        discount: null,
+        rate: '2.6',
+        totalPrice: '4.00',
+        createdAt: at,
+        itemId: '3',
+      },
+      {
+        orderId: 'b',
+        rounding: '-0.02',
+        discount: null,
+        rate: '8.1',
+        totalPrice: '4.00',
+        createdAt: at,
+        itemId: '4',
+      },
+      {
+        orderId: 'c',
+        rounding: '0.01',
+        discount: '0',
+        rate: '8.1',
+        totalPrice: '1.00',
+        createdAt: at,
+        itemId: '5',
+      },
+    ]);
+    expect([...map].sort((x, y) => y[0] - x[0])).toEqual([
+      [8.1, 3],
+      [2.6, -2],
+    ]);
   });
 });

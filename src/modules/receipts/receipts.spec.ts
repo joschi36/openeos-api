@@ -115,6 +115,32 @@ describe('digital receipt document', () => {
     expect(receiptBlocks(doc).some((b) => b.type === 'qr')).toBe(true);
   });
 
+  it('shows the Rundung row directly above the total, only when non-zero', () => {
+    const doc = receiptDocumentFromPayload(
+      payload({
+        currency_code: 'CHF',
+        rounding_amount: -0.02,
+        total: 11.98,
+      }),
+      { showWaiter: false },
+    );
+    expect(doc.rounding).toBe(-0.02);
+    const lines = blocksToText(receiptBlocks(doc)).split('\n');
+    const total = lines.indexOf('GESAMT: CHF 11.98');
+    expect(total).toBeGreaterThan(0);
+    expect(lines[total - 1]).toBe('Rundung: CHF -0.02');
+
+    // EUR (Rundung immer 0) und aeltere Auftraege ohne Feld: keine Zeile,
+    // das Dokument bleibt wie bisher.
+    for (const over of [{ rounding_amount: 0 }, {}]) {
+      const plain = receiptDocumentFromPayload(payload(over), {
+        showWaiter: false,
+      });
+      expect('rounding' in plain).toBe(false);
+      expect(blocksToText(receiptBlocks(plain))).not.toContain('Rundung');
+    }
+  });
+
   it('shows the server only when the receipt template prints it', () => {
     const doc = receiptDocumentFromPayload(payload(), { showWaiter: true });
     expect(blocksToText(receiptBlocks(doc))).toContain('Bedienung: Tom');

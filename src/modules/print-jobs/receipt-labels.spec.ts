@@ -54,6 +54,53 @@ describe('receipt header address', () => {
   });
 });
 
+describe('receipt header MWST number (Art. 26 MWSTG)', () => {
+  const settings = (over: Record<string, unknown>) =>
+    over as Parameters<typeof organizationPrintBlock>[0]['settings'];
+
+  it('VAT-registered CH org: vat_number in the printed form', () => {
+    expect(
+      organizationPrintBlock({
+        name: 'FC Muster',
+        country: 'CH',
+        settings: settings({
+          vatExempt: false,
+          vatId: 'CHE-123.456.789 MWST',
+        }),
+      }).vat_number,
+    ).toBe('CHE-123.456.789 MWST');
+    // Gespeichert ohne Leerzeichen (frueheres Formular): gedruckt im Format.
+    expect(
+      organizationPrintBlock({
+        name: 'FC Muster',
+        country: 'CH',
+        settings: settings({ vatExempt: false, vatId: 'CHE123456789IVA' }),
+      }).vat_number,
+    ).toBe('CHE-123.456.789 IVA');
+  });
+
+  it('no vat_number when not registered, without number or outside CH', () => {
+    for (const org of [
+      { country: 'CH', vatExempt: true, vatId: 'CHE-123.456.789 MWST' },
+      { country: 'CH', vatExempt: undefined, vatId: 'CHE-123.456.789 MWST' },
+      { country: 'CH', vatExempt: false, vatId: '  ' },
+      { country: 'CH', vatExempt: false },
+      { country: 'DE', vatExempt: false, vatId: 'DE123456789' },
+      { country: null, vatExempt: false, vatId: 'DE123456789' },
+    ]) {
+      const block = organizationPrintBlock({
+        name: 'Verein',
+        country: org.country,
+        settings: settings({ vatExempt: org.vatExempt, vatId: org.vatId }),
+      });
+      expect({ org, has: 'vat_number' in block }).toEqual({
+        org,
+        has: false,
+      });
+    }
+  });
+});
+
 describe('payment labels', () => {
   it.each([
     ['cash', 'Bar'],

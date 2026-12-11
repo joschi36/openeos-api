@@ -197,4 +197,35 @@ describe('PfandTypesService: VAT rate by country', () => {
       service.create('org-1', { name: 'Glas', amount: 2, vatRate: 8.1 }, user),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('CHF: amount off the 0.05 step is rejected on create and update (400 AMOUNT_NOT_ON_STEP)', async () => {
+    const { service, saved } = setup({
+      country: 'CH',
+      settings: { vatExempt: false, currency: 'CHF' },
+    } as never);
+    const notOnStep = {
+      response: {
+        code: 'AMOUNT_NOT_ON_STEP',
+        params: { field: 'amount', step: 0.05 },
+      },
+    };
+    await expect(
+      service.create('org-1', { name: 'Becher', amount: 0.32 }, user),
+    ).rejects.toMatchObject(notOnStep);
+    await expect(
+      service.update('org-1', 'pt-1', { amount: 0.32 }, user),
+    ).rejects.toMatchObject(notOnStep);
+    expect(saved).toEqual([]);
+    await service.create('org-1', { name: 'Becher', amount: 0.5 }, user);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('EUR: amount 0.32 is fine', async () => {
+    const { service, saved } = setup({
+      country: 'DE',
+      settings: { vatExempt: false, currency: 'EUR' },
+    } as never);
+    await service.create('org-1', { name: 'Becher', amount: 0.32 }, user);
+    expect(saved).toHaveLength(1);
+  });
 });

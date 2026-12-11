@@ -22,6 +22,7 @@ import {
   PaymentMethod,
   PaymentProvider,
 } from '../../database/entities/payment.entity';
+import { TokenType } from '../../database/entities/token-type.entity';
 import { BatchPaymentDto } from './dto/batch-payment.dto';
 import {
   PaymentsBatchService,
@@ -52,6 +53,7 @@ class FakeDb {
   items: Row[] = [];
   payments: Row[] = [];
   events: Row[] = [{ id: 'event-1', status: EventStatus.ACTIVE }];
+  tokenTypes: Row[] = [];
   organization: Row = { id: ORG, settings: { vatExempt: false } };
   locks: unknown[] = [];
   private seq = 0;
@@ -61,6 +63,7 @@ class FakeDb {
     if (entity === OrderItem) return this.items;
     if (entity === Payment) return this.payments;
     if (entity === Event) return this.events;
+    if (entity === TokenType) return this.tokenTypes;
     throw new Error('unexpected entity');
   }
 
@@ -711,5 +714,281 @@ describe('PaymentsBatchService.payBatch — Testzahlungen („Bar (Test)“, „
       pay({ orderIds: ['o1'], paymentMethod: PaymentMethod.CASH }),
     ).rejects.toMatchObject({ response: { code: 'TSE_REQUIRED_FOR_CASH' } });
     expect(db.payments).toHaveLength(0);
+  });
+});
+
+/*
+ * 5-Rappen-Rundung (Design §3, Review Focus 1): der Rabatt wird gierig von
+ * hinten verteilt; jede Bestellung wird danach (vor dem Trinkgeld) neu
+ * gerundet, jede Summe liegt auf 0.05 und die Summen ergeben den Betrag
+ * der Sammelzahlung.
+ */
+describe('PaymentsBatchService.payBatch — CHF rounding', () => {
+  function swiss() {
+    const ctx = setup();
+    ctx.db.organization = {
+      id: ORG,
+      country: 'CH',
+      settings: { vatExempt: false, currency: 'CHF' },
+    };
+    return ctx;
+  }
+
+  const onStep = (value: unknown) => Math.round(Number(value) * 100) % 5 === 0;
+  const sumOf = (values: number[]) =>
+    Math.round(values.reduce((a, b) => a + b, 0) * 100) / 100;
+
+  function threeOrders(
+    db: FakeDb,
+    rows: (readonly [string, number, number, number])[],
+  ) {
+    for (const [id, price, total, roundingAmount] of rows) {
+      db.orders.push(order(id, { subtotal: price, total, roundingAmount }));
+      db.items.push(item(`i-${id}`, id, { totalPrice: price, taxRate: 8.1 }));
+    }
+  }
+
+  it('Review Focus 1: 3 orders (4.30, 4.30, 3.70), cashier discount 0.50', async () => {
+    const { db, pay } = swiss();
+    threeOrders(db, [
+      ['o1', 4.3, 4.3, 0],
+      ['o2', 4.3, 4.3, 0],
+      ['o3', 3.7, 3.7, 0],
+    ]);
+
+    const result = await pay({
+      orderIds: ['o1', 'o2', 'o3'],
+      paymentMethod: PaymentMethod.CARD,
+      discountAmount: 0.5,
+    });
+
+    const totals = ['o1', 'o2', 'o3'].map((id) =>
+      Number(byId(db.orders, id).total),
+    );
+    expect(totals).toEqual([4.3, 4.3, 3.2]);
+    expect(totals.every(onStep)).toBe(true);
+    expect(result.totalPaid).toBe(sumOf(totals));
+    expect(db.payments.every((p) => onStep(p.amount))).toBe(true);
+  });
+
+  it('Review Focus 1: off-step prices (4.32, 4.32, 3.66) are re-rounded after distributeDiscount', async () => {
+    const { db, pay, gateway } = swiss();
+    // Beim Anlegen gerundet: 4,30 / 4,30 / 3,65.
+    threeOrders(db, [
+      ['o1', 4.32, 4.3, -0.02],
+      ['o2', 4.32, 4.3, -0.02],
+      ['o3', 3.66, 3.65, -0.01],
+    ]);
+
+    const result = await pay({
+      orderIds: ['o1', 'o2', 'o3'],
+      paymentMethod: PaymentMethod.CASH,
+      discountAmount: 0.5,
+      amountReceived: 20,
+      tipAmount: 0.25,
+    });
+
+    // o3: 3,66 − 0,50 = 3,16 → 3,15 (Rundung −0,01), dann 0,25 Trinkgeld.
+    expect(byId(db.orders, 'o3')).toMatchObject({
+      discountAmount: 0.5,
+      roundingAmount: -0.01,
+      tipAmount: 0.25,
+      total: 3.4,
+    });
+    const totals = ['o1', 'o2', 'o3'].map((id) =>
+      Number(byId(db.orders, id).total),
+    );
+    expect(totals).toEqual([4.3, 4.3, 3.4]);
+    expect(totals.every(onStep)).toBe(true);
+    expect(result.totalPaid).toBe(sumOf(totals));
+    expect(result.change).toBe(8);
+    expect(db.payments.map((p) => p.amount)).toEqual([4.3, 4.3, 3.4]);
+    // VAT including the rounding: 3,15 @ 8,1 % = 0,24.
+    expect(byId(db.orders, 'o3').taxTotal).toBe(0.24);
+    expect(gateway.notifyOrderUpdated).toHaveBeenCalledWith(
+      ORG,
+      'event-1',
+      'o3',
+      expect.objectContaining({ roundingAmount: -0.01, total: 3.4 }),
+    );
+  });
+
+  /*
+   * Eingaben an der Kasse in 0.05-Schritten (Design §3): erhaltenes
+   * Bargeld, Trinkgeld und eingetippter Rabatt. Abgelehnt wird vor jeder
+   * Buchung (400 AMOUNT_NOT_ON_STEP).
+   */
+  describe('till inputs in 0.05 steps', () => {
+    const notOnStep = (field: string) => ({
+      status: 400,
+      response: {
+        code: 'AMOUNT_NOT_ON_STEP',
+        message: `«${field}» muss ein Vielfaches von CHF 0.05 sein.`,
+        params: { field, step: 0.05 },
+      },
+    });
+
+    it('amountReceived 20.02 is rejected, nothing is booked', async () => {
+      const { db, pay } = swiss();
+      threeOrders(db, [['o1', 4.3, 4.3, 0]]);
+      await expect(
+        pay({ orderIds: ['o1'], amountReceived: 20.02 }),
+      ).rejects.toMatchObject(notOnStep('amountReceived'));
+      expect(db.payments).toHaveLength(0);
+      expect(byId(db.orders, 'o1').paymentStatus).toBe(PaymentStatus.UNPAID);
+    });
+
+    it('tipAmount 0.50 is fine, 0.52 is rejected', async () => {
+      const { db, pay } = swiss();
+      threeOrders(db, [['o1', 4.3, 4.3, 0]]);
+      await expect(
+        pay({ orderIds: ['o1'], tipAmount: 0.52 }),
+      ).rejects.toMatchObject(notOnStep('tipAmount'));
+      expect(db.payments).toHaveLength(0);
+
+      await pay({ orderIds: ['o1'], tipAmount: 0.5, amountReceived: 5 });
+      expect(byId(db.orders, 'o1')).toMatchObject({
+        tipAmount: 0.5,
+        total: 4.8,
+        paymentStatus: PaymentStatus.PAID,
+      });
+    });
+
+    it('a cashier-typed discount 0.53 is rejected (cash: no money taken yet)', async () => {
+      const { db, pay } = swiss();
+      threeOrders(db, [['o1', 4.3, 4.3, 0]]);
+      await expect(
+        pay({
+          orderIds: ['o1'],
+          paymentMethod: PaymentMethod.CASH,
+          discountAmount: 0.53,
+        }),
+      ).rejects.toMatchObject(notOnStep('discountAmount'));
+      expect(db.payments).toHaveLength(0);
+      expect(byId(db.orders, 'o1').discountAmount).toBe(0);
+    });
+
+    it('EUR is not affected (amountReceived 20.02, tip 0.52, discount 0.53)', async () => {
+      const { db, pay } = setup();
+      db.orders.push(order('o1'));
+      db.items.push(item('i1', 'o1'));
+      const result = await pay({
+        orderIds: ['o1'],
+        amountReceived: 20.02,
+        tipAmount: 0.52,
+        discountAmount: 0.53,
+      });
+      expect(result.totalPaid).toBe(9.99);
+    });
+  });
+
+  /*
+   * Positive Rundung mit Leistungsgutscheinen (Einzweck, 8,1 %): der Gast
+   * gibt genau die Summe in Marken; die Rundung gehoert zur Bestellung und
+   * wird von den Marken mitgedeckt.
+   */
+  describe('restricted tokens and a positive rounding', () => {
+    function tokenOrder(db: FakeDb, productId = 'bier') {
+      // Ware 12,98 → 13,00 (Rundung +0,02).
+      db.orders.push(
+        order('o1', { subtotal: 12.98, total: 13, roundingAmount: 0.02 }),
+      );
+      db.items.push(
+        item('i1', 'o1', {
+          totalPrice: 12.98,
+          unitPrice: 12.98,
+          taxRate: 8.1,
+          productId,
+          categoryId: 'getraenke',
+        }),
+      );
+    }
+
+    function tokenType(id: string, extra: Partial<TokenType> = {}): Row {
+      return {
+        id,
+        organizationId: ORG,
+        name: id,
+        value: 1,
+        kind: 'single_purpose',
+        vatRate: 8.1,
+        isActive: true,
+        eventId: null,
+        allowedProductIds: null,
+        allowedCategoryIds: null,
+        ...extra,
+      } as unknown as Row;
+    }
+
+    it('13 × 1.00 single-purpose tokens pay 13.00 in full, no money due', async () => {
+      const { db, pay } = swiss();
+      tokenOrder(db);
+      db.tokenTypes.push(tokenType('lg'));
+
+      const result = await pay({
+        orderIds: ['o1'],
+        paymentMethod: PaymentMethod.TOKENS,
+        tokens: [{ tokenTypeId: 'lg', count: 13 }],
+      });
+
+      expect(byId(db.orders, 'o1')).toMatchObject({
+        paymentStatus: PaymentStatus.PAID,
+      });
+      expect(db.payments).toHaveLength(1);
+      expect(db.payments[0]).toMatchObject({
+        amount: 0,
+        paymentMethod: PaymentMethod.TOKENS,
+        tokenAmount: 13,
+      });
+      expect(result.totalPaid).toBe(0);
+    });
+
+    it('an article-restricted token whose articles are all on the order covers the rounding', async () => {
+      const { db, pay } = swiss();
+      tokenOrder(db);
+      db.tokenTypes.push(
+        tokenType('bier', {
+          kind: 'multi_purpose',
+          vatRate: null,
+          eventId: 'event-1',
+          allowedProductIds: ['bier'],
+        }),
+      );
+
+      await pay({
+        orderIds: ['o1'],
+        paymentMethod: PaymentMethod.TOKENS,
+        tokens: [{ tokenTypeId: 'bier', count: 13 }],
+      });
+
+      expect(byId(db.orders, 'o1')).toMatchObject({
+        paymentStatus: PaymentStatus.PAID,
+      });
+      expect(db.payments[0]).toMatchObject({ amount: 0, tokenAmount: 13 });
+    });
+
+    it('a token valid for none of the order goods still pays nothing, also not the rounding', async () => {
+      const { db, pay } = swiss();
+      tokenOrder(db, 'wurst');
+      db.tokenTypes.push(
+        tokenType('bier', {
+          kind: 'multi_purpose',
+          vatRate: null,
+          eventId: 'event-1',
+          allowedProductIds: ['bier'],
+        }),
+      );
+
+      await expect(
+        pay({
+          orderIds: ['o1'],
+          paymentMethod: PaymentMethod.CARD,
+          tokens: [{ tokenTypeId: 'bier', count: 1 }],
+        }),
+      ).rejects.toMatchObject({
+        response: { reason: 'TOKEN_NOT_ELIGIBLE' },
+      });
+      expect(db.payments).toHaveLength(0);
+    });
   });
 });

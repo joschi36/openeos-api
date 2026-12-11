@@ -60,6 +60,7 @@ import { SumUpService } from '../sumup/sumup.service';
 import { OrderPrintService } from '../print-jobs/order-print.service';
 import { orderTaxTotal } from '../print-jobs/receipt-tax.util';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
+import { applyOrderRounding } from '../orders/order-totals';
 import { saveOrderWithNumbers } from '../orders/order-numbering';
 import { assertLegalInfoComplete } from '../organizations/legal/legal-settings.util';
 import { TseSigningService } from '../tse/tse-signing.service';
@@ -515,19 +516,21 @@ export class OnlineOrdersService {
     }
 
     // Update order totals
-    order.subtotal = subtotal;
-    order.total = subtotal;
-    // Enthaltene Steuer wie an der Kasse und auf dem Bon.
     const organization = await this.organizationRepository.findOne({
       where: { id: session.organizationId },
       select: ['id', 'settings', 'country'],
     });
+    order.subtotal = subtotal;
+    // CHF auf 0.05 gerundet (Rundungszeile, Design §3); bezahlt wird `total`.
+    applyOrderRounding(order, orgCurrency(organization));
+    // Enthaltene Steuer wie an der Kasse und auf dem Bon.
     order.taxTotal = orderTaxTotal(
       createdItems,
       0,
       organization?.settings?.vatExempt,
       vatRulesFor(organization?.country),
       null,
+      order.roundingAmount,
     );
     await this.orderRepository.save(order);
 

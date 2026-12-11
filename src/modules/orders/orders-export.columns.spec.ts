@@ -6,8 +6,8 @@ import {
 } from './orders-export.service';
 
 /*
- * Waehrung der Organisation in der Datei „Bestellungen“. EUR-Zeilen:
- * Waehrung EUR.
+ * Rundung (CHF 0.05, Design §3) und Waehrung der Organisation in der Datei
+ * „Bestellungen“. EUR-Zeilen: Rundung 0,00, Waehrung EUR.
  */
 const row = (overrides: Partial<OrderExportRow> = {}): OrderExportRow => ({
   id: 'o-1',
@@ -23,6 +23,7 @@ const row = (overrides: Partial<OrderExportRow> = {}): OrderExportRow => ({
   discount_amount: '0.00',
   pfand_total: '0.00',
   tip_amount: '0.00',
+  rounding_amount: '0.00',
   total: '12.33',
   paid_amount: '12.33',
   refunded_amount: '0.00',
@@ -46,8 +47,8 @@ const headers = ORDER_COLUMNS.map((c) => c.header);
 const cell = (line: string, header: string) =>
   line.replace(/\r\n$/, '').split(';')[headers.indexOf(header)];
 
-describe('orders CSV: currency', () => {
-  it('appends Währung at the end (EUR column positions unchanged)', () => {
+describe('orders CSV: rounding and currency', () => {
+  it('appends Währung and Rundung at the end (EUR column positions unchanged)', () => {
     expect(headers.slice(headers.indexOf('Zahlungsreferenz') + 1)).toEqual([
       'Zwischensumme',
       'Rabatt',
@@ -62,26 +63,31 @@ describe('orders CSV: currency', () => {
       'Gastname',
       'Anmerkung',
       'Währung',
+      'Rundung',
     ]);
   });
 
-  it('EUR rows: Währung EUR', () => {
+  it('EUR rows: Rundung 0,00 and Währung EUR', () => {
     const line = csvRows(ORDER_COLUMNS, [row()], { orderOnly: false });
+    expect(cell(line, 'Rundung')).toBe('0,00');
     expect(cell(line, 'Währung')).toBe('EUR');
     expect(cell(line, 'Gesamt')).toBe('12,33');
   });
 
-  it('CHF rows: Währung CHF', () => {
-    const line = csvRows(ORDER_COLUMNS, [row()], {
-      orderOnly: false,
-      currency: 'CHF',
-    });
+  it('CHF rows: the rounding line and CHF', () => {
+    const line = csvRows(
+      ORDER_COLUMNS,
+      [row({ rounding_amount: '0.02', total: '12.35', paid_amount: '12.35' })],
+      { orderOnly: false, currency: 'CHF' },
+    );
+    expect(cell(line, 'Rundung')).toBe('0,02');
     expect(cell(line, 'Währung')).toBe('CHF');
-    expect(cell(line, 'Gesamt')).toBe('12,33');
+    expect(cell(line, 'Gesamt')).toBe('12,35');
   });
 
-  it('orders_only: no currency column', () => {
+  it('orders_only: neither rounding nor currency', () => {
     const columns = columnsFor(ORDER_COLUMNS, true).map((c) => c.header);
+    expect(columns).not.toContain('Rundung');
     expect(columns).not.toContain('Währung');
   });
 });

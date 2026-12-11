@@ -20,8 +20,8 @@ import { registerPrompts } from './mcp-prompts';
 import { MCP_SERVER_NAME } from './mcp.constants';
 
 /**
- * Anweisungen an das Modell, je Organisation: Waehrung und die
- * Schweizer Pfandregel. Fuer EUR-
+ * Anweisungen an das Modell, je Organisation: Waehrung und Schritt
+ * (CHF 0.05, Design §3) und die Schweizer Pfandregel. Fuer EUR-
  * Organisationen derselbe Text wie vor der Einfuehrung von CHF.
  */
 export function mcpInstructions(
@@ -29,6 +29,7 @@ export function mcpInstructions(
 ): string {
   const { currency } = org;
   const euro = currency.code === 'EUR';
+  const step = currency.roundingStep.toFixed(currency.minorUnits);
   return [
     euro
       ? 'OpenEOS is a point-of-sale system for clubs, festivals and events in Germany.'
@@ -38,7 +39,7 @@ export function mcpInstructions(
     'Agents only administer: no cashier functions, no refunds, no members, no deletion, no event activation or billing — those stay in the web app.',
     euro
       ? 'Money is EUR as decimal numbers, dates ISO-8601. Keep answers short; talk to users in German (du-form).'
-      : `Money is ${currency.code} as decimal numbers. Dates ISO-8601. Keep answers short; talk to users in German (du-form).`,
+      : `Money is ${currency.code} (${step} steps) as decimal numbers: prices, option surcharges and Pfand amounts must be multiples of ${step}. Dates ISO-8601. Keep answers short; talk to users in German (du-form).`,
     ...(org.pfandTaxable
       ? []
       : [

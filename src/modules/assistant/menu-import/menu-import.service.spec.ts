@@ -42,6 +42,7 @@ function setup(
     pdfPages?: number | Error;
     vatExempt?: boolean;
     importStatus?: MenuImport['status'];
+    currency?: 'CHF' | 'EUR';
   } = {},
 ) {
   const uploadDir = mkdtempSync(join(tmpdir(), 'menu-service-'));
@@ -142,6 +143,7 @@ function setup(
         settings: {
           vatExempt: options.vatExempt ?? false,
           address: { country: 'DE' },
+          ...(options.currency ? { currency: options.currency } : {}),
         },
       }),
     ),
@@ -580,6 +582,54 @@ describe('MenuImportService.apply', () => {
     ).rejects.toMatchObject({
       response: { reason: 'TAX_RATE_NOT_ALLOWED', params: { rate: 19 } },
     });
+  });
+
+  it('CHF: refuses prices and variant surcharges off the 0.05 step before writing', async () => {
+    const offStep = (patch: Record<string, unknown>) => ({
+      categories: dto.categories,
+      products: [{ ...dto.products[0], ...patch }],
+    });
+    for (const [patch, field] of [
+      [{ price: 2.52 }, 'price'],
+      [
+        {
+          variants: [
+            { name: '0,3 l', priceModifier: 0 },
+            { name: '0,5 l', priceModifier: 1.02 },
+          ],
+        },
+        'priceModifier',
+      ],
+    ] as const) {
+      const ctx = setup({ currency: 'CHF' });
+      dirs.push(ctx.uploadDir);
+      await expect(
+        ctx.service.apply(ORG, EVENT, IMPORT, offStep(patch), user),
+      ).rejects.toMatchObject({
+        response: {
+          code: 'AMOUNT_NOT_ON_STEP',
+          params: { field, step: 0.05 },
+        },
+      });
+      expect(ctx.created).toEqual([]);
+    }
+
+    // Uebersprungene Vorschlaege zaehlen nicht; EUR ist nicht betroffen.
+    const skipped = setup({ currency: 'CHF' });
+    dirs.push(skipped.uploadDir);
+    await skipped.service.apply(
+      ORG,
+      EVENT,
+      IMPORT,
+      offStep({ price: 2.52, action: 'skip' }),
+      user,
+    );
+    const eur = setup({ currency: 'EUR' });
+    dirs.push(eur.uploadDir);
+    await eur.service.apply(ORG, EVENT, IMPORT, offStep({ price: 2.52 }), user);
+    expect(eur.created.map((c) => c.values)).toContainEqual(
+      expect.objectContaining({ price: 2.52 }),
+    );
   });
 });
 

@@ -493,7 +493,7 @@ describe('MCP over HTTP', () => {
     await client.close();
   });
 
-  it('instructions and docs follow the organization currency (EUR unchanged, CHF)', async () => {
+  it('instructions and docs follow the organization currency (EUR unchanged, CHF in 0.05 steps)', async () => {
     issue(SECRET, [TokenScope.READ]);
     const eur = await connect(SECRET);
     expect(eur.getInstructions()).toBe(
@@ -524,12 +524,13 @@ describe('MCP over HTTP', () => {
     try {
       const chf = await connect(SECRET);
       const text = chf.getInstructions() ?? '';
-      expect(text).toContain('Money is CHF');
+      expect(text).toContain('Money is CHF (0.05 steps)');
       expect(text).not.toContain('EUR');
       const doc = await chf.readResource({ uri: 'openeos://docs/produkte' });
       const body = (doc.contents[0] as { text: string }).text;
       expect(body).not.toMatch(/Euro|€/);
       expect(body).toContain('CHF');
+      expect(body).toContain('0.05');
       // Schweiz: Pfand ohne Steuersatz.
       expect(body).toContain('Pfand kein Entgelt');
       expect(body).not.toContain('Standard 19 %');

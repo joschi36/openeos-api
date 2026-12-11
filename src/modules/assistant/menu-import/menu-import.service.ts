@@ -32,6 +32,8 @@ import {
   TaxRatesService,
 } from '../../tax-rates/tax-rates.service';
 import { GatewayService } from '../../gateway/gateway.service';
+import { orgCurrency } from '../../../common/currency';
+import { assertProductAmountsOnStep } from '../../products/product-amount-step';
 import { AiInputFilesService } from '../../ai/ai-input-files.service';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { readAiConfig } from '../../ai/ai-provider.factory';
@@ -295,6 +297,15 @@ export class MenuImportService implements OnApplicationBootstrap {
     const allowedRates = (await this.taxRates.allowedFor(organization))
       .filter((option) => option.labelKey !== PRODUCT_HIDDEN_TAX_LABEL)
       .map((option) => option.rate);
+    // CHF: Preise und Aufpreise der Varianten in 0.05-Schritten (Design §3).
+    const currency = orgCurrency(organization);
+    for (const product of dto.products) {
+      if (product.action === 'skip') continue;
+      assertProductAmountsOnStep(
+        { price: product.price, options: toOptions(product) },
+        currency,
+      );
+    }
 
     const result = await this.dataSource.transaction(async (manager) => {
       const categoryIds = await this.applyCategories(manager, eventId, dto);

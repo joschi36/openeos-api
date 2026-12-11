@@ -3,6 +3,7 @@ import { type CountryVatRules } from '../../common/vat/country-vat-rules';
 import { PaymentMethod } from '../../database/entities/payment.entity';
 import {
   depositRateOf,
+  roundingRateOf,
   tipByRate,
   type ServiceFeeLine,
 } from '../refunds/refund-calc';
@@ -57,6 +58,9 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
  * - Laenderregeln (`rules`, Standard Deutschland): in der Schweiz ist Pfand
  *   kein Entgelt und Trinkgeld steht dem Personal zu — beides bleibt
  *   aussen vor (Design §4a). Positionen mit 0 % bekommen nie eine Zeile.
+ * - Die Rundung der Bestellung (`rounding`, CHF auf 0.05, Design §3) zaehlt
+ *   zum Satz mit dem groessten Warenanteil (`roundingRateOf`, wie die
+ *   Rabatt-Rundung in `orderComposition`); EUR rundet nicht (0).
  * - Steuerbefreite Organisationen (Kleinunternehmer, viele Vereine) duerfen
  *   keine MwSt ausweisen. Wie bei `TaxRatesService.allowedFor` gilt nur ein ausdrueckliches
  *   `vatExempt: false` als steuerpflichtig.
@@ -80,25 +84,35 @@ export const VAT_EXEMPT_NOTICE_NEUTRAL =
 
 /**
  * `vat_exempt_notice` fuer Bon und Gegenbeleg: bei steuerbefreiten
- * Organisationen (nur ein ausdrueckliches `vatExempt: false` ist
- * steuerpflichtig) immer, sonst nichts (§ 6 Satz 1 Nr. 5 KassenSichV, AEAO
- * zu § 146a Nr. 2.4.4 Nr. 5, § 34a UStDV). Nie Steuerbetraege (§ 14c UStG).
- * Den § 19-Text bekommen deutsche Organisationen und der Bestand ohne Land;
- * andere Laender einen neutralen Hinweis.
+ * deutschen Organisationen (nur ein ausdrueckliches `vatExempt: false` ist
+ * steuerpflichtig; ohne Land gilt Deutschland) immer, sonst nichts (§ 6
+ * Satz 1 Nr. 5 KassenSichV, AEAO zu § 146a Nr. 2.4.4 Nr. 5, § 34a UStDV).
+ * Nie Steuerbetraege (§ 14c UStG). Ausserhalb Deutschlands gilt § 19 UStG
+ * nicht: andere Laender bekommen einen neutralen Hinweis, eine nicht
+ * eingetragene Schweizer Organisation keinen — sie darf gar nicht auf die
+ * MWST hinweisen (Art. 27 MWSTG, Design §4b).
  */
 export function vatExemptNotice(
   vatExempt: boolean | undefined,
-  country?: string | null,
+  country: string | null | undefined,
 ): {
   vat_exempt_notice?: string;
 } {
   if (vatExempt === false) return {};
-  const germanLaw = !country || country.toUpperCase() === 'DE';
-  return {
-    vat_exempt_notice: germanLaw
-      ? VAT_EXEMPT_NOTICE
-      : VAT_EXEMPT_NOTICE_NEUTRAL,
-  };
+  const code = (country || 'DE').trim().toUpperCase();
+  if (code === 'DE') return { vat_exempt_notice: VAT_EXEMPT_NOTICE };
+  if (code === 'CH') return {};
+  return { vat_exempt_notice: VAT_EXEMPT_NOTICE_NEUTRAL };
+}
+
+/**
+ * `tax_label` im Druckauftrag: das Wort in „enth. MwSt 19 %“. In der
+ * Schweiz heisst die Steuer „MWST“ (Art. 26 MWSTG, ESTV), sonst „MwSt“.
+ */
+export function receiptTaxLabel(
+  country: string | null | undefined,
+): 'MwSt' | 'MWST' {
+  return (country ?? '').trim().toUpperCase() === 'CH' ? 'MWST' : 'MwSt';
 }
 
 export function buildReceiptTax(
@@ -111,6 +125,8 @@ export function buildReceiptTax(
   tip: { amount: number | null | undefined; toClub: boolean } | null = null,
   /** Servicegebuehr (Shop) mit eigenem Satz. */
   serviceFee: ServiceFeeLine | null = null,
+  /** Rundung der Bestellung (`order.roundingAmount`, CHF 0.05; EUR 0). */
+  rounding = 0,
 ): ReceiptTax {
   if (vatExempt !== false) return {};
 
@@ -162,6 +178,19 @@ export function buildReceiptTax(
     ...tipByRateEuro.keys(),
     ...feeByRate.keys(),
   ]);
+
+  // Rundung (vor Trinkgeld) zum groessten Warenanteil — dieselbe Regel wie
+  // die Rabatt-Rundung in `orderComposition` (Cent nach Rabatt, Gleichstand:
+  // erste Position; Pfand und Gebuehr zaehlen nicht), damit Bon, `taxTotal`
+  // und Erstattung dieselbe Zuordnung haben. Ist der Satz 0 %, traegt die
+  // Rundung keine Steuer.
+  const roundingByRate = new Map<number, number>();
+  const roundingAmount = Number(rounding) || 0;
+  if (roundingAmount !== 0) {
+    const target = roundingRateOf(items, discountAmount);
+    if (target !== undefined) roundingByRate.set(target, roundingAmount);
+  }
+
   const lines: ReceiptTaxLine[] = [...rates]
     // Positionen mit 0 % tragen keine Steuer und brauchen keine eigene Zeile.
     .filter((rate) => rate > 0)
@@ -171,7 +200,8 @@ export function buildReceiptTax(
         (grossByRate.get(rate) ?? 0) * factor +
           (depositByRate.get(rate) ?? 0) +
           (tipByRateEuro.get(rate) ?? 0) +
-          (feeByRate.get(rate) ?? 0),
+          (feeByRate.get(rate) ?? 0) +
+          (roundingByRate.get(rate) ?? 0),
       );
       const tax = round2((gross * rate) / (100 + rate));
       return { rate, net: round2(gross - tax), tax, gross };
@@ -185,6 +215,20 @@ export function buildReceiptTax(
     tax_rate: lines.length === 1 ? lines[0].rate : undefined,
     tax_lines: lines,
   };
+}
+
+/**
+ * Satz einer Position fuer den Druck (z. B. Gegenbeleg). In der Schweiz
+ * zeigt eine ausgenommene Position (0 %) keinen Satz — ein gedruckter Satz
+ * gilt als Option fuer die Versteuerung (Art. 22 MWSTG). Sonst der Satz.
+ */
+export function printableItemRate(
+  rate: number | string | null | undefined,
+  rules: CountryVatRules,
+): number | undefined {
+  const value = Number(rate) || 0;
+  if (value === 0 && !rules.exemptPrintsRate) return undefined;
+  return value;
 }
 
 /**
@@ -238,10 +282,19 @@ export function orderTaxTotal(
   /** Regeln des Landes der Organisation (`vatRulesFor(org.country)`). */
   rules: CountryVatRules,
   serviceFee: ServiceFeeLine | null = null,
+  /** Rundung der Bestellung (`order.roundingAmount`), zum groessten Anteil. */
+  rounding = 0,
 ): number {
   return (
-    buildReceiptTax(items, discountAmount, vatExempt, rules, null, serviceFee)
-      .tax_amount ?? 0
+    buildReceiptTax(
+      items,
+      discountAmount,
+      vatExempt,
+      rules,
+      null,
+      serviceFee,
+      rounding,
+    ).tax_amount ?? 0
   );
 }
 
@@ -301,12 +354,17 @@ export function tokenCountLabel(count: number): string {
 
 /**
  * Zeilen „bezahlt mit Wertmarken“ fuer Bon und digitalen Beleg sowie der
- * Hinweis zur Steuer (Steuerberater 2026-11-10, Frage 13).
+ * Hinweis zur Steuer (Steuerberater 2026-11-10, Frage 13). In der Schweiz
+ * in den Begriffen der ESTV (Wertgutschein/Leistungsgutschein, „MWST“,
+ * ohne deutsche Paragraphen); nicht eingetragene Organisationen bekommen
+ * wie ueberall keinen Hinweis (Design §4b).
  */
 export function receiptTokenBlock(
   tokens: ReceiptTokenLine[],
   vatExempt: boolean | undefined,
   currency: CurrencyDefinition,
+  /** Land der Organisation (Begriffe der Steuer, z. B. „MWST“). */
+  country: string | null | undefined,
 ): {
   tokens?: {
     label: string;
@@ -324,12 +382,19 @@ export function receiptTokenBlock(
   const euro = (v: number) => formatMoney(v, currency, 'ascii');
   const single = lines.some((t) => t.kind === 'single_purpose');
   const multi = lines.some((t) => t.kind !== 'single_purpose');
+  const swiss = receiptTaxLabel(country) === 'MWST';
   const notes: string[] = [];
   if (vatExempt === false && multi)
-    notes.push('Wertmarken (Mehrzweck-Gutschein): USt mit dieser Einloesung.');
+    notes.push(
+      swiss
+        ? 'Wertmarken (Wertgutschein): MWST mit dieser Einloesung.'
+        : 'Wertmarken (Mehrzweck-Gutschein): USt mit dieser Einloesung.',
+    );
   if (vatExempt === false && single)
     notes.push(
-      'Einzweck-Wertmarken: USt bereits beim Kauf der Marken ausgewiesen.',
+      swiss
+        ? 'Leistungsgutscheine: MWST bereits beim Kauf ausgewiesen.'
+        : 'Einzweck-Wertmarken: USt bereits beim Kauf der Marken ausgewiesen.',
     );
   return {
     tokens: lines.map((t) => ({

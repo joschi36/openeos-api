@@ -1,3 +1,4 @@
+import { CURRENCIES } from '../../common/currency';
 import {
   OrderItem,
   OrderItemStatus,
@@ -122,6 +123,7 @@ describe.each([
         id,
         vatExempt,
         vatRulesFor('DE'),
+        CURRENCIES.EUR,
       ),
   ],
 ])('%s.recalculateOrderTotals', (_name, invoke) => {
@@ -243,6 +245,7 @@ describe('recalculateOrderTotals with a Swiss organization', () => {
       'order-1',
       false,
       vatRulesFor('CH'),
+      CURRENCIES.CHF,
     );
     expect(ch.saved[0].taxTotal).toBe(0.37);
   });

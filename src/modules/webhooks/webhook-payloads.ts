@@ -74,6 +74,9 @@ export function orderData(
           discountAmount: money(order.discountAmount),
           refundedAmount: money(order.refundedAmount),
           pfandTotal: money(order.pfandTotal),
+          // Rundung auf den Schritt der Waehrung (CHF 0.05), in `total`
+          // enthalten; EUR immer 0.
+          roundingAmount: money(order.roundingAmount),
         },
     items: [...items]
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))

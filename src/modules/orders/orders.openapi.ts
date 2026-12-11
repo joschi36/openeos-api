@@ -30,6 +30,7 @@ export const ORDER_EXAMPLE = {
   discountReason: null,
   refundedAmount: 0,
   pfandTotal: 2,
+  roundingAmount: 0,
   notes: null,
   priority: 'normal',
   fulfillmentType: 'table_service',
@@ -94,8 +95,8 @@ export const ORDERS_EXPORT_RESPONSE = {
     'text/csv': {
       schema: { type: 'string' as const },
       example:
-        'Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung\r\n' +
-        'SF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR\r\n',
+        'Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung;Rundung\r\n' +
+        'SF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR;0,00\r\n',
     },
   },
 };

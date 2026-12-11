@@ -112,11 +112,12 @@ describe('Geld in Meldungen nach Organisationswaehrung', () => {
         amount: 6,
       },
     ];
-    expect(receiptTokenBlock(lines, false, CHF).tokens?.[0].label).toBe(
+    expect(receiptTokenBlock(lines, false, CHF, 'CH').tokens?.[0].label).toBe(
       '3 x CHF 2.00 Marke',
     );
     expect(
-      receiptTokenBlock(lines, false, currencyOf('EUR')).tokens?.[0].label,
+      receiptTokenBlock(lines, false, currencyOf('EUR'), 'DE').tokens?.[0]
+        .label,
     ).toBe('3 x 2,00 EUR Marke');
     expect(printableText('Summe: 12,50 €')).toBe('Summe: 12,50 EUR');
     expect(printableText('Summe: CHF 12.50', 'CHF')).toBe('Summe: CHF 12.50');

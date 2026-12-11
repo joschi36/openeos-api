@@ -98,13 +98,17 @@ export function tseBlocks(tse: TsePrintBlock | null): ReceiptBlock[] {
   return out;
 }
 
-/** Kopf mit Name, Anschrift und Telefon des Vereins. */
+/**
+ * Kopf mit Name, Anschrift und Telefon des Vereins, bei eingetragenen
+ * Schweizer Organisationen die MWST-Nummer (Art. 26 MWSTG).
+ */
 export function headerBlocks(
   org: ReceiptDocument['organization'],
 ): ReceiptBlock[] {
   const out: ReceiptBlock[] = [{ type: 'heading', text: org.name }];
   if (org.address) out.push({ type: 'center', text: org.address });
   if (org.phone) out.push({ type: 'center', text: `Tel: ${org.phone}` });
+  if (org.vatNumber) out.push({ type: 'center', text: org.vatNumber });
   return out;
 }
 
@@ -150,15 +154,32 @@ export function amountBlocks(doc: ReceiptDocument): ReceiptBlock[] {
       label: 'Trinkgeld',
       value: euro(doc.tip, doc.currency),
     });
+  // Den § 19-Hinweis schickt der Druckauftrag nur fuer deutsche
+  // Organisationen (`vatExemptNotice(vatExempt, country)`).
   if (doc.vatExemptNotice)
     out.push({ type: 'center', text: doc.vatExemptNotice });
+  // „MWST“ in der Schweiz; aeltere Auftraege ohne `tax_label`: „MwSt“.
+  // In der Schweiz steht zu jedem Satz der Betrag, auf den er sich bezieht
+  // (Satz je Position oder Gruppe, Design §4b).
+  const taxWord = doc.taxLabel ?? 'MwSt';
   for (const line of doc.taxLines) {
+    const base =
+      taxWord === 'MWST' && typeof line.gross === 'number'
+        ? ` auf ${euro(line.gross, doc.currency)}`
+        : '';
     out.push({
       type: 'row',
-      label: `enth. MwSt ${ratePercent(line.rate)}`,
+      label: `enth. ${taxWord} ${ratePercent(line.rate)}${base}`,
       value: euro(line.tax, doc.currency),
     });
   }
+  // Rundung (CHF 0.05) wie auf dem Bon direkt ueber der Summe.
+  if (doc.rounding)
+    out.push({
+      type: 'row',
+      label: 'Rundung',
+      value: euro(doc.rounding, doc.currency),
+    });
   out.push({
     type: 'row',
     label: 'GESAMT',
