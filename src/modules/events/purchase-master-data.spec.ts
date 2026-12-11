@@ -342,14 +342,15 @@ async function errorOf(promise: Promise<unknown>) {
 }
 
 describe('VAT number formats by country', () => {
-  it('CH: UID with MWST, TVA or IVA (Art. 26 MWSTG); VAT is not valid', () => {
+  it('CH: UID with MWST, TVA or IVA (Art. 26 MWSTG) or without suffix; VAT is not valid', () => {
     expect(isValidVatId('CHE-123.456.789 MWST', 'CH')).toBe(true);
     expect(isValidVatId('CHE-123.456.789 TVA', 'CH')).toBe(true);
     expect(isValidVatId('CHE-123.456.789 IVA', 'CH')).toBe(true);
     expect(isValidVatId('che-123.456.789 mwst', 'CH')).toBe(true);
     expect(isValidVatId('CHE-123.456.789 VAT', 'CH')).toBe(false);
-    expect(isValidVatId('CHE123456789', 'CH')).toBe(false);
-    expect(isValidVatId('CHE-123.456.789', 'CH')).toBe(false);
+    // Ohne Zusatz (so haben Vereine sie oft gespeichert): gilt als MWST.
+    expect(isValidVatId('CHE123456789', 'CH')).toBe(true);
+    expect(isValidVatId('CHE-123.456.789', 'CH')).toBe(true);
     expect(isValidVatId('CHE-123.456.78 MWST', 'CH')).toBe(false);
     expect(isValidVatId('DE123456789', 'CH')).toBe(false);
   });
@@ -369,6 +370,9 @@ describe('VAT number formats by country', () => {
     );
     expect(normalizeVatId('CHE-123.456.789TVA', 'CH')).toBe(
       'CHE-123.456.789 TVA',
+    );
+    expect(normalizeVatId('CHE-123.456.789', 'CH')).toBe(
+      'CHE-123.456.789 MWST',
     );
     expect(normalizeVatId('de 123 456 789', 'DE')).toBe('DE123456789');
     expect(normalizeVatId('de 123 456 789')).toBe('DE123456789');

@@ -270,9 +270,12 @@ function withStoredMerchantCurrency(value: unknown, stored: unknown): unknown {
 /**
  * MWST-Nummer einer Schweizer Organisation (Design §4b): eine geaenderte,
  * nicht leere `vatId` muss das Format `CHE-123.456.789 MWST` haben (auch
- * `TVA`/`IVA`, nicht `VAT`) und wird in dieser Form gespeichert — so steht
- * sie im Bonkopf. Gibt die gespeicherte Form zurueck, sonst `undefined`
- * (nichts zu aendern). Andere Laender wie bisher ohne Formatpruefung.
+ * `TVA`/`IVA`, nicht `VAT`; ohne Zusatz gilt „MWST“) und wird in dieser
+ * Form gespeichert — so steht sie im Bonkopf. Ein unveraenderter Wert wird
+ * nicht abgelehnt; ist er eine gueltige Nummer in anderer Schreibweise (z. B.
+ * gespeichert ohne Zusatz), wird er dabei in die gedruckte Form gebracht.
+ * Gibt die zu speichernde Form zurueck, sonst `undefined` (nichts zu
+ * aendern). Andere Laender wie bisher ohne Formatpruefung.
  */
 function swissVatIdUpdate(
   value: unknown,
@@ -283,8 +286,10 @@ function swissVatIdUpdate(
     return undefined;
   }
   if (typeof value !== 'string' || value.trim() === '') return undefined;
-  if (sameValue(value, stored)) return undefined;
   const formatted = swissVatNumber(value);
+  if (sameValue(value, stored)) {
+    return formatted && formatted !== value ? formatted : undefined;
+  }
   if (formatted) return formatted;
   throw new BadRequestException({
     code: ErrorCodes.VALIDATION_ERROR,

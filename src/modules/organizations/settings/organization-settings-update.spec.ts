@@ -284,8 +284,18 @@ describe('organization settings update', () => {
       ).toEqual({ vatId: 'CHE-123.456.789 TVA' });
     });
 
-    it('CH: rejects other formats (VAT suffix, missing suffix)', () => {
-      for (const vatId of ['CHE-123.456.789 VAT', 'CHE123456789']) {
+    it('CH: accepts the bare UID and stores it with MWST', () => {
+      for (const vatId of ['CHE-123.456.789', 'che123456789']) {
+        expect(
+          filterOrganizationSettingsUpdate({ vatId }, stored, {
+            country: 'CH',
+          }),
+        ).toEqual({ vatId: 'CHE-123.456.789 MWST' });
+      }
+    });
+
+    it('CH: rejects other formats (VAT suffix, wrong digits)', () => {
+      for (const vatId of ['CHE-123.456.789 VAT', 'CHE-123.456.78 MWST']) {
         expect(
           reasonOf(() =>
             filterOrganizationSettingsUpdate({ vatId }, stored, {
@@ -309,14 +319,29 @@ describe('organization settings update', () => {
       ).toEqual({ vatId: null });
     });
 
-    it('CH: an unchanged stored value is not checked again', () => {
+    it('CH: an unchanged stored value is not rejected; a valid one is normalized', () => {
+      expect(
+        filterOrganizationSettingsUpdate(
+          { vatId: 'CHE-123.456.789 VAT' },
+          { ...stored, vatId: 'CHE-123.456.789 VAT' },
+          { country: 'CH' },
+        ),
+      ).toEqual({ vatId: 'CHE-123.456.789 VAT' });
+      // Bisher ohne Zusatz gespeichert: beim naechsten Speichern mit MWST.
       expect(
         filterOrganizationSettingsUpdate(
           { vatId: 'CHE123456789' },
           { ...stored, vatId: 'CHE123456789' },
           { country: 'CH' },
         ),
-      ).toEqual({ vatId: 'CHE123456789' });
+      ).toEqual({ vatId: 'CHE-123.456.789 MWST' });
+      expect(
+        filterOrganizationSettingsUpdate(
+          { vatId: 'CHE-123.456.789 MWST' },
+          { ...stored, vatId: 'CHE-123.456.789 MWST' },
+          { country: 'CH' },
+        ),
+      ).toEqual({ vatId: 'CHE-123.456.789 MWST' });
     });
 
     it('DE: unchanged — any short string is accepted as before', () => {

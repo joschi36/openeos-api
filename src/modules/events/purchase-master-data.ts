@@ -89,7 +89,8 @@ export function normalizeVatId(value: string, country?: string | null): string {
 
 /**
  * USt-IdNr. nach dem Land der Organisation. Schweiz: MWST-Nummer
- * `CHE-123.456.789 MWST` (auch `TVA`/`IVA`, nicht `VAT`). Sonst wie bisher:
+ * `CHE-123.456.789 MWST` (auch `TVA`/`IVA`, nicht `VAT`; ohne Zusatz gilt
+ * „MWST“). Sonst wie bisher:
  * DE + 9 Ziffern; andere Laender: 2 Buchstaben + 2–13 Zeichen.
  */
 export function isValidVatId(

@@ -6,14 +6,16 @@
  * Identifikationsnummer (UID)“; Recherche 2026-12-05 §6).
  *
  * Gross-/Kleinschreibung, Leerzeichen und fehlende Trennzeichen (`-`, `.`)
- * werden toleriert; der Zusatz ist Pflicht. Die Pruefziffer der UID wird
- * nicht geprueft.
+ * werden toleriert. Fehlt der Zusatz (`CHE-123.456.789`, so wie viele
+ * Vereine ihre Nummer bisher gespeichert haben), gilt „MWST“. Die
+ * Pruefziffer der UID wird nicht geprueft.
  */
-const SWISS_VAT_NUMBER = /^CHE-?(\d{3})\.?(\d{3})\.?(\d{3})(MWST|TVA|IVA)$/;
+const SWISS_VAT_NUMBER = /^CHE-?(\d{3})\.?(\d{3})\.?(\d{3})(MWST|TVA|IVA)?$/;
 
 /**
- * Die MWST-Nummer in der gedruckten Form `CHE-123.456.789 MWST`, oder
- * `null`, wenn der Wert keine gueltige Schweizer MWST-Nummer ist.
+ * Die MWST-Nummer in der gedruckten Form `CHE-123.456.789 MWST` (ohne
+ * Zusatz eingegeben: „MWST“), oder `null`, wenn der Wert keine gueltige
+ * Schweizer MWST-Nummer ist.
  */
 export function swissVatNumber(
   value: string | null | undefined,
@@ -21,7 +23,7 @@ export function swissVatNumber(
   if (typeof value !== 'string') return null;
   const match = SWISS_VAT_NUMBER.exec(value.replace(/\s+/g, '').toUpperCase());
   if (!match) return null;
-  const [, a, b, c, suffix] = match;
+  const [, a, b, c, suffix = 'MWST'] = match;
   return `CHE-${a}.${b}.${c} ${suffix}`;
 }
 
