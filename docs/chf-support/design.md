@@ -128,11 +128,15 @@ code instead of hardcoded EUR, so EUR dashboards are unchanged.
   web selector shows only those; with one option it is preselected and
   read-only). Org creation with country CH defaults to CHF; setting the
   country once (`setCountryOnce`) also sets the matching currency while the
-  org has no completed payment. This is a *rule, not a hard block*: an
-  OpenEOS super-admin can set any registry currency for an org as an
-  exception (super-admin endpoint, audit-logged), for future edge cases.
-  An exception that puts a DE org on a non-EUR currency is the admin's
-  responsibility; TSE/DSFinV-K code is not changed for it.
+  org has no completed payment. Outside Germany this is a *rule, not a
+  hard block*: an OpenEOS super-admin can set another registry currency
+  as an exception (super-admin endpoint, audit-logged, e.g. CHF for a
+  club in Liechtenstein); setting the country's default again clears the
+  exception. German organizations (and orgs without a country) always
+  stay on EUR — TSE and DSFinV-K know no other currency (400
+  `CURRENCY_NOT_ALLOWED`). After money movement the super-admin must
+  confirm the change explicitly (`confirmMoneyMoved: true`, else 409
+  `CURRENCY_LOCKED`); the confirmation is in the audit log.
 - **Currency lock** (my call): `settings.currency` cannot be changed once
   the org has any non-test money movement (payment, token sale, Pfand
   return, cashbook entry); test payments don't count. When support changes
