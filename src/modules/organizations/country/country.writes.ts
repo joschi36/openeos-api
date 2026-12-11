@@ -66,6 +66,29 @@ export async function writeCurrency(
   );
 }
 
+/**
+ * Merker `settings.currencyOverride` (Waehrung weicht bewusst vom Land
+ * ab) setzen oder entfernen.
+ */
+export async function writeCurrencyOverride(
+  manager: EntityManager,
+  organizationId: string,
+  override: boolean,
+): Promise<void> {
+  await manager.query(
+    override
+      ? `UPDATE organizations
+            SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{currencyOverride}', 'true'::jsonb, true),
+                updated_at = now()
+          WHERE id = $1`
+      : `UPDATE organizations
+            SET settings = COALESCE(settings, '{}'::jsonb) - 'currencyOverride',
+                updated_at = now()
+          WHERE id = $1`,
+    [organizationId],
+  );
+}
+
 /** Verlaufseintrag (nur anhaengen). */
 export async function recordCountryChange(
   manager: EntityManager,

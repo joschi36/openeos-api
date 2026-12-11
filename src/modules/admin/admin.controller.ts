@@ -153,7 +153,7 @@ export class AdminController {
   @ApiOperation({
     summary: 'Change the country of an organization (logged with reason)',
     description:
-      'Nur Support (Super-Admin). Das Land bestimmt die wählbaren Betriebsarten (Deutschland: Bargeld nur mit Cloud-TSE) und die Steuersätze. Steht mit Grund im Verlauf und im Admin-Protokoll.',
+      'Nur Support (Super-Admin). Das Land bestimmt die wählbaren Betriebsarten (Deutschland: Bargeld nur mit Cloud-TSE) und die Steuersätze. Die Währung muss danach zum Land passen (sonst `currency` mitschicken, 400 CURRENCY_NOT_ALLOWED); eine bewusst abweichende Währung bleibt nur außerhalb Deutschlands. Ändert sich die Währung nach Geldbewegung, nur mit `confirmMoneyMoved: true` (sonst 409 CURRENCY_LOCKED). Steht mit Grund im Verlauf und im Admin-Protokoll.',
   })
   async setOrganizationCountry(
     @Param('id', ParseUUIDPipe) id: string,
@@ -169,6 +169,7 @@ export class AdminController {
       user,
       { ipAddress: ip, userAgent: userAgent ?? null },
       dto.currency,
+      dto.confirmMoneyMoved === true,
     );
     return { data: await this.operatingModeService.stateOf(id) };
   }

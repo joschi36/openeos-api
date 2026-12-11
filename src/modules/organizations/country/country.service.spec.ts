@@ -45,7 +45,7 @@ function service(opts: {
     organizationsService as never,
     gateway as never,
   );
-  return { svc, writes };
+  return { svc, writes, manager, organizationsService };
 }
 
 function reasonOf(error: unknown): string | undefined {
@@ -57,8 +57,12 @@ function reasonOf(error: unknown): string | undefined {
 
 const writesCurrency = (writes: { sql: string }[], code: string) =>
   writes.some(
-    (w) => /currency/.test(w.sql) && JSON.stringify(w).includes(code),
+    (w) => /\{currency\}/.test(w.sql) && JSON.stringify(w).includes(code),
   );
+const setsOverride = (writes: { sql: string }[]) =>
+  writes.some((w) => /\{currencyOverride\}/.test(w.sql));
+const clearsOverride = (writes: { sql: string }[]) =>
+  writes.some((w) => w.sql.includes("- 'currencyOverride'"));
 
 describe('CountryService.setCountryOnce: currency', () => {
   it("setCountryOnce('CH') sets currency CHF when no money movement", async () => {
@@ -82,6 +86,16 @@ describe('CountryService.setCountryOnce: currency', () => {
       expect(reasonOf(e)).toBe(ErrorReasons.CURRENCY_LOCKED),
     );
     expect(writes).toHaveLength(0);
+  });
+
+  it('DE: a leftover override never keeps another currency (EUR, override cleared)', async () => {
+    const { svc, writes } = service({
+      country: null,
+      settings: { currency: 'CHF', currencyOverride: true },
+    });
+    await svc.setCountryOnce(ORG_ID, 'DE', user);
+    expect(writesCurrency(writes, 'EUR')).toBe(true);
+    expect(clearsOverride(writes)).toBe(true);
   });
 
   it('keeps going when the currency already matches, even with money movement', async () => {
@@ -145,13 +159,120 @@ describe('CountryService.adminSetCountry: currency', () => {
     ).resolves.toEqual({ country: 'AT' });
   });
 
-  it('skips the check while a super-admin currency override is set', async () => {
-    const { svc } = service({
-      country: 'DE',
+  it('keeps a super-admin override outside Germany (LI with CHF to AT)', async () => {
+    const { svc, writes } = service({
+      country: 'LI',
       settings: { currency: 'CHF', currencyOverride: true },
     });
     await expect(
       svc.adminSetCountry(ORG_ID, 'AT', 'Umzug des Vereins', admin),
     ).resolves.toEqual({ country: 'AT' });
+    expect(writesCurrency(writes, 'CHF')).toBe(false);
+    expect(clearsOverride(writes)).toBe(false);
+  });
+
+  it('AT with CHF override to DE: refused without currency, the override does not count in Germany', async () => {
+    const { svc, writes } = service({
+      country: 'AT',
+      settings: { currency: 'CHF', currencyOverride: true },
+    });
+    const error: unknown = await svc
+      .adminSetCountry(ORG_ID, 'DE', 'Umzug des Vereins', admin)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(reasonOf(error)).toBe(ErrorReasons.CURRENCY_NOT_ALLOWED);
+    expect(writes).toHaveLength(0);
+    // Mit CHF ebenso (das Land erlaubt nur EUR).
+    await expect(
+      svc.adminSetCountry(ORG_ID, 'DE', 'Umzug des Vereins', admin, {}, 'CHF'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('AT with CHF override to DE with EUR: currency EUR, override cleared', async () => {
+    const { svc, writes } = service({
+      country: 'AT',
+      settings: { currency: 'CHF', currencyOverride: true },
+    });
+    await svc.adminSetCountry(
+      ORG_ID,
+      'DE',
+      'Umzug des Vereins',
+      admin,
+      {},
+      'EUR',
+    );
+    expect(writesCurrency(writes, 'EUR')).toBe(true);
+    expect(clearsOverride(writes)).toBe(true);
+  });
+
+  it('CH with EUR override to DE: the leftover override is cleared', async () => {
+    const { svc, writes, manager } = service({
+      country: 'CH',
+      settings: { currency: 'EUR', currencyOverride: true },
+    });
+    await svc.adminSetCountry(ORG_ID, 'DE', 'Umzug des Vereins', admin);
+    expect(writesCurrency(writes, 'EUR')).toBe(false);
+    expect(clearsOverride(writes)).toBe(true);
+    expect(setsOverride(writes)).toBe(false);
+    expect(manager.insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({
+          currencyOverride: { before: true, after: false },
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('currency change after money movement: 409 CURRENCY_LOCKED without confirmMoneyMoved, nothing written', async () => {
+    const { svc, writes, organizationsService } = service({
+      country: 'DE',
+      settings: { currency: 'EUR' },
+      moved: true,
+    });
+    const error: unknown = await svc
+      .adminSetCountry(ORG_ID, 'CH', 'Umzug des Vereins', admin, {}, 'CHF')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(reasonOf(error)).toBe(ErrorReasons.CURRENCY_LOCKED);
+    expect(organizationsService.hasMoneyMovement).toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('currency change after money movement with confirmMoneyMoved: written and logged', async () => {
+    const { svc, writes, manager } = service({
+      country: 'DE',
+      settings: { currency: 'EUR' },
+      moved: true,
+    });
+    await svc.adminSetCountry(
+      ORG_ID,
+      'CH',
+      'Umzug des Vereins',
+      admin,
+      {},
+      'CHF',
+      true,
+    );
+    expect(writesCurrency(writes, 'CHF')).toBe(true);
+    expect(manager.insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({
+          moneyMoved: true,
+          confirmMoneyMoved: true,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('no currency change: money movement is not consulted', async () => {
+    const { svc, organizationsService } = service({
+      country: 'DE',
+      settings: { currency: 'EUR' },
+      moved: true,
+    });
+    await svc.adminSetCountry(ORG_ID, 'AT', 'Umzug des Vereins', admin);
+    expect(organizationsService.hasMoneyMovement).not.toHaveBeenCalled();
   });
 });

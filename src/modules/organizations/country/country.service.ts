@@ -19,13 +19,18 @@ import {
   ErrorReasons,
 } from '../../../common/constants/error-codes';
 import { normalizeCountry } from '../../../common/constants/countries';
-import { allowedCurrencies, defaultCurrency } from '../../../common/currency';
+import {
+  allowedCurrencies,
+  defaultCurrency,
+  eurOnlyCountry,
+} from '../../../common/currency';
 import { GatewayService } from '../../gateway/gateway.service';
 import { OrganizationsService } from '../organizations.service';
 import {
   recordCountryChange,
   writeCountry,
   writeCurrency,
+  writeCurrencyOverride,
   type ClientInfo,
 } from './country.writes';
 
@@ -39,6 +44,42 @@ export type CountryHistoryItem = Pick<
   | 'bySupport'
   | 'changedByName'
 >;
+
+/**
+ * Waehrung nach einem Landwechsel: die mitgeschickte; sonst die jetzige,
+ * wenn sie zum Land passt oder ein Super-Admin sie bewusst abweichend
+ * gesetzt hat — das gilt nie fuer Deutschland (`eurOnlyCountry`). Sonst
+ * `undefined`: die passende Waehrung fehlt.
+ */
+export function currencyForCountry(
+  country: string,
+  state: { currency: string; currencyOverride: boolean },
+  requested?: string,
+): string | undefined {
+  if (requested !== undefined) return requested;
+  if (allowedCurrencies(country).includes(state.currency)) {
+    return state.currency;
+  }
+  if (state.currencyOverride && !eurOnlyCountry(country)) {
+    return state.currency;
+  }
+  return undefined;
+}
+
+/** Weicht die Waehrung vom Land ab (Merker `currencyOverride`)? */
+function overrideFor(country: string, currency: string): boolean {
+  return !allowedCurrencies(country).includes(currency);
+}
+
+function currencyLocked(currency: string, country: string): ConflictException {
+  return new ConflictException({
+    code: ErrorCodes.CONFLICT,
+    reason: ErrorReasons.CURRENCY_LOCKED,
+    message:
+      'Die Währung lässt sich nicht mehr ändern, weil schon Geld bewegt wurde.',
+    params: { currency, country },
+  });
+}
 
 function invalidCountry(): BadRequestException {
   return new BadRequestException({
@@ -163,11 +204,12 @@ export class CountryService {
           params: { country: current },
         });
       }
-      // Die Waehrung folgt dem Land. Nach Geldbewegung ist sie gesperrt;
-      // dann bleibt auch das Land ungesetzt.
-      const target = defaultCurrency(code);
-      const changeCurrency =
-        !currencyState.currencyOverride && currencyState.currency !== target;
+      // Die Waehrung folgt dem Land (Deutschland immer EUR, auch mit
+      // altem Ausnahme-Merker). Nach Geldbewegung ist sie gesperrt; dann
+      // bleibt auch das Land ungesetzt.
+      const target =
+        currencyForCountry(code, currencyState) ?? defaultCurrency(code);
+      const changeCurrency = currencyState.currency !== target;
       if (
         changeCurrency &&
         (await this.organizationsService.hasMoneyMovement(
@@ -175,17 +217,15 @@ export class CountryService {
           manager,
         ))
       ) {
-        throw new ConflictException({
-          code: ErrorCodes.CONFLICT,
-          reason: ErrorReasons.CURRENCY_LOCKED,
-          message:
-            'Die Währung lässt sich nicht mehr ändern, weil schon Geld bewegt wurde.',
-          params: { currency: currencyState.currency, country: code },
-        });
+        throw currencyLocked(currencyState.currency, code);
       }
       await writeCountry(manager, organization.id, code);
       if (changeCurrency) {
         await writeCurrency(manager, organization.id, target);
+      }
+      const override = overrideFor(code, target);
+      if (override !== currencyState.currencyOverride) {
+        await writeCurrencyOverride(manager, organization.id, override);
       }
       await recordCountryChange(manager, {
         organizationId: organization.id,
@@ -202,7 +242,13 @@ export class CountryService {
     return { country: code };
   }
 
-  /** Land aendern (nur Support, mit Grund, im Admin-Protokoll). */
+  /**
+   * Land aendern (nur Support, mit Grund, im Admin-Protokoll). Die Waehrung
+   * muss danach zum Land passen: die jetzige, die mitgeschickte oder —
+   * ausserhalb Deutschlands — eine bewusst gesetzte Ausnahme. Aendert sich
+   * die Waehrung nach Geldbewegung, nur mit `confirmMoneyMoved` (sonst 409
+   * CURRENCY_LOCKED). Der Merker `currencyOverride` folgt dem Ergebnis.
+   */
   async adminSetCountry(
     organizationId: string,
     country: string,
@@ -210,6 +256,7 @@ export class CountryService {
     admin: User,
     client: ClientInfo = {},
     currency?: string,
+    confirmMoneyMoved = false,
   ): Promise<{ country: string }> {
     const code = normalizeCountry(country);
     if (!code) throw invalidCountry();
@@ -231,18 +278,30 @@ export class CountryService {
         });
       }
       // Das Land darf nur wechseln, wenn die Waehrung dazu passt: entweder
-      // die jetzige passt schon (oder ein Super-Admin hat sie bewusst
-      // abweichend gesetzt), oder der Aufruf bringt die passende mit.
-      if (
-        currency === undefined &&
-        !currencyState.currencyOverride &&
-        !allowedCurrencies(code).includes(currencyState.currency)
-      ) {
+      // die jetzige passt schon (oder ein Super-Admin hat sie ausserhalb
+      // Deutschlands bewusst abweichend gesetzt), oder der Aufruf bringt die
+      // passende mit.
+      const next = currencyForCountry(code, currencyState, currency);
+      if (next === undefined) {
         throw this.currencyNotAllowed(code, currencyState.currency);
       }
+      const changeCurrency = next !== currencyState.currency;
+      const moneyMoved =
+        changeCurrency &&
+        (await this.organizationsService.hasMoneyMovement(
+          organizationId,
+          manager,
+        ));
+      if (moneyMoved && !confirmMoneyMoved) {
+        throw currencyLocked(currencyState.currency, code);
+      }
+      const override = overrideFor(code, next);
       await writeCountry(manager, organizationId, code);
-      if (currency !== undefined && currency !== currencyState.currency) {
-        await writeCurrency(manager, organizationId, currency);
+      if (changeCurrency) {
+        await writeCurrency(manager, organizationId, next);
+      }
+      if (override !== currencyState.currencyOverride) {
+        await writeCurrencyOverride(manager, organizationId, override);
       }
       await recordCountryChange(manager, {
         organizationId,
@@ -266,8 +325,14 @@ export class CountryService {
           },
           after: {
             country: code,
-            currency: currency ?? currencyState.currency,
+            currency: next,
           },
+          currencyOverride: {
+            before: currencyState.currencyOverride,
+            after: override,
+          },
+          moneyMoved,
+          ...(moneyMoved ? { confirmMoneyMoved: true } : {}),
         },
         reason: trimmed,
         ipAddress: (client.ipAddress || '0.0.0.0').slice(0, 45),

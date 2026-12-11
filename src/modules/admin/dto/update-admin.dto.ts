@@ -296,11 +296,20 @@ export class SetOrganizationCountryAdminDto {
   @ApiPropertyOptional({
     example: 'CHF',
     description:
-      'Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt.',
+      'Passende Währung zum neuen Land; Pflicht, wenn die jetzige Währung nicht zum neuen Land passt (eine bewusst abweichende Währung bleibt nur außerhalb Deutschlands).',
   })
   @IsOptional()
   @IsIn(Object.keys(CURRENCIES))
   currency?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'Pflicht (`true`), wenn sich dabei die Währung ändert und in der Organisation schon Geld bewegt wurde; ohne: 409 CURRENCY_LOCKED. Steht im Admin-Protokoll.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  confirmMoneyMoved?: boolean;
 
   @ApiProperty({
     example: 'Verein sitzt in Österreich, Antrag per E-Mail vom 01.11.2026',

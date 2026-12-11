@@ -18,6 +18,7 @@ import {
   CURRENCIES,
   allowedCurrencies,
   defaultCurrency,
+  eurOnlyCountry,
 } from '../../common/currency';
 import { hasMoneyMovement } from '../organizations/money-movement';
 import { Repository, In, MoreThanOrEqual } from 'typeorm';
@@ -300,8 +301,10 @@ export class AdminService {
       });
     }
     const org = await this.getOrganization(orgId);
-    const german = (org.country || 'DE').trim().toUpperCase() === 'DE';
-    if (german && !allowedCurrencies('DE').includes(dto.currency)) {
+    if (
+      eurOnlyCountry(org.country) &&
+      !allowedCurrencies('DE').includes(dto.currency)
+    ) {
       throw new BadRequestException({
         code: ErrorCodes.VALIDATION_ERROR,
         reason: ErrorReasons.CURRENCY_NOT_ALLOWED,
