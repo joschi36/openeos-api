@@ -1,6 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { CURRENCIES, allowedCurrencies } from '../../../common/currency';
+import {
+  CURRENCIES,
+  allowedCurrencies,
+  eurOnlyCountry,
+} from '../../../common/currency';
 import {
   swissVatNumber,
   usesSwissVatNumber,
@@ -199,7 +203,8 @@ export function filterOrganizationSettingsUpdate(
   const requestedCurrency = incoming.currency;
   if (
     organization &&
-    !organization.currencyOverride &&
+    // Deutschland (und ohne Land) bleibt bei EUR, auch mit einem alten Override.
+    (!organization.currencyOverride || eurOnlyCountry(organization.country)) &&
     typeof requestedCurrency === 'string' &&
     !sameValue(requestedCurrency, current.currency) &&
     !allowedCurrencies(organization.country).includes(requestedCurrency)

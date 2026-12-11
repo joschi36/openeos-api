@@ -250,11 +250,26 @@ describe('organization settings update', () => {
     it('skips the country check while a super-admin override is set', () => {
       expect(
         filterOrganizationSettingsUpdate({ currency: 'CHF' }, stored, {
-          country: 'DE',
+          country: 'LI',
           currencyOverride: true,
         }),
       ).toEqual({ currency: 'CHF' });
     });
+
+    it.each(['DE', null])(
+      'keeps a %s organization on EUR despite a leftover override',
+      (country) => {
+        const error = errorOf(() =>
+          filterOrganizationSettingsUpdate({ currency: 'CHF' }, stored, {
+            country,
+            currencyOverride: true,
+          }),
+        );
+        expect((error!.getResponse() as { reason: string }).reason).toBe(
+          ErrorReasons.CURRENCY_NOT_ALLOWED,
+        );
+      },
+    );
 
     it('ignores an unchanged currency', () => {
       expect(
