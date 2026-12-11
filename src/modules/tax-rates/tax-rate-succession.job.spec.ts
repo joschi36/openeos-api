@@ -125,17 +125,20 @@ function setup(
       return Promise.resolve();
     }),
   };
+  const orgLookups: (string | undefined)[] = [];
   const dataSource = {
     transaction: (cb: (m: typeof manager) => Promise<unknown>) => cb(manager),
     getRepository: (entity: unknown) => ({
-      find: ({ where }: { where?: { country?: string } } = {}) =>
-        Promise.resolve(
+      find: ({ where }: { where?: { country?: string } } = {}) => {
+        if (entity === Organization) orgLookups.push(where?.country);
+        return Promise.resolve(
           entity === TaxRate
             ? rates
             : entity === Organization
               ? orgs.filter((o) => o.country === where?.country)
               : [],
-        ),
+        );
+      },
     }),
   } as unknown as DataSource;
   const lock = {
@@ -148,14 +151,35 @@ function setup(
     tokens,
     orderItems,
     audit,
+    orgLookups,
   };
 }
 
 describe('TaxRateSuccessionJob', () => {
-  it('does nothing before the successor valid_from', async () => {
-    const { job, products, audit } = setup();
-    await job.run(new Date('2029-12-31T12:00:00Z'));
+  it('does nothing before the successor valid_from — and loads no organization', async () => {
+    const { job, products, audit, orgLookups } = setup();
+    await job.run(new Date('2029-12-30T12:00:00Z'));
     expect(products[0].taxRate).toBe(8.1);
+    expect(audit).toHaveLength(0);
+    expect(orgLookups).toEqual([]);
+  });
+
+  it('the day before (UTC) already looks at CH, where it may be the new day; DE stays unloaded', async () => {
+    const { job, products, orgLookups } = setup();
+    await job.run(new Date('2029-12-31T12:00:00Z'));
+    expect(orgLookups).toEqual(['CH']);
+    // In Europe/Zurich ist es noch der 31.: nichts verschoben.
+    expect(products[0].taxRate).toBe(8.1);
+  });
+
+  it('seeded rates only (no declared successor): no organization is loaded', async () => {
+    const seedOnly = RATES.filter((r) => !r.replacesId).map((r) => ({
+      ...r,
+      validTo: null,
+    })) as TaxRate[];
+    const { job, orgLookups, audit } = setup(seedOnly);
+    await job.run(new Date('2035-06-01T12:00:00Z'));
+    expect(orgLookups).toEqual([]);
     expect(audit).toHaveLength(0);
   });
 

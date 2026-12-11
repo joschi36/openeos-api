@@ -59,7 +59,23 @@ export class TaxRateSuccessionJob {
 
   async run(now: Date = new Date()): Promise<void> {
     const rates = await this.dataSource.getRepository(TaxRate).find();
-    const countries = [...new Set(rates.map((r) => r.country))];
+    // Nur Laender mit einem deklarierten Nachfolger (`replacesId`), der
+    // irgendwo auf der Welt schon gilt (spaetester Kalendertag: UTC+14).
+    // Ohne solchen Satz kann `movesFor` nichts liefern — die Organisationen
+    // dieser Laender werden gar nicht erst geladen.
+    const latestToday = localDate(
+      new Date(now.getTime() + 14 * 60 * 60 * 1000),
+      'UTC',
+    );
+    const countries = [
+      ...new Set(
+        rates
+          .filter(
+            (r) => r.replacesId != null && String(r.validFrom) <= latestToday,
+          )
+          .map((r) => r.country),
+      ),
+    ];
 
     for (const country of countries) {
       const forCountry = rates.filter((r) => r.country === country);
