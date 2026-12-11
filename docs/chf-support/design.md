@@ -218,6 +218,72 @@ customers is the **org currency**.
   never rejected — a paid guest must never end up with an unsavable order.
   Cash may still be rejected before money changes hands. Identical rounding
   test vectors in API and web.
+  Built as `POST /device-api/orders/quote` (the same computation as the
+  batch payment; books nothing) and `expectedTotal` on the batch payment
+  and on a device order with payment. Without a charge yet, a stale
+  `expectedTotal` is refused with 409 `PAYABLE_TOTAL_MISMATCH` and the
+  till quotes again. A till without `expectedTotal` books the server amount
+  as before. Clients use all of this only when the organization payload
+  lists the capability `payment-quote`.
+- **Retries are booked once.** A request carries `requestId` (batch
+  payment) or `clientRequestId` (device order); a card or SumUp payment
+  also carries its `providerTransactionId`. A retry of a booked charge
+  books nothing and answers with the booked state (`replayed: true`,
+  `paymentReplayed: true`). The keys the replay detection reads
+  (`requestId`, `batchId`, `batchOrderIds`, `batchOrderCount`, `offStep`)
+  and the review keys (`totalMismatch`, `reviewRequired`) are server-owned:
+  client `metadata` with these keys is stripped on every payment path.
+- **One transaction id, one charge.** A card/SumUp transaction id is
+  booked once per organization, on every path that accepts one: batch
+  payment, device order with payment, single payment (device and
+  dashboard), dashboard split payment, token sale. A second booking with
+  the same id gets 409 `PAYMENT_TRANSACTION_ALREADY_BOOKED` and nothing is
+  booked (a retry of the same charge for the same orders is a replay, see
+  above). Enforced by an advisory lock per organization and id, a lookup in
+  `payments` and `token_transactions` (also finds rows booked before the
+  table below), and the table `payment_transactions` with primary key
+  (organization, provider, transaction id): one row per charge, inserted in
+  the booking transaction. A unique index on `payments` is not possible:
+  `payments` has no organization column, and one batch charge writes the
+  same id on the payment of every order. The partial index on
+  `payments.provider_transaction_id` (non-unique) serves the lookup.
+
+#### Review process for flagged orders
+
+When the till has already charged a card or SumUp and the amount does
+not match what the server computes now (or the tip/discount is off the
+CHF 0.05 step), the server books what was charged instead of rejecting it:
+
+- **Booking.** Money goes to the orders in order. A shortfall stays open on
+  the last orders, which are partially paid; the rest is collected like
+  any open amount. An excess is booked as tip of the last order (like a
+  token overpayment); that tip is part of that order's payment and so
+  counts toward the waiter's card-tip payout. This is the current
+  behaviour; whether German organizations should keep it is open for the
+  maintainers (review of #224, finding 4).
+- **Flag.** Every order of that charge gets `metadata.reviewRequired: true`
+  and `metadata.totalMismatch` (`expected`, `due`, `charged`, `offStep`,
+  batch, payment method, orders); each payment of the charge carries
+  `totalMismatch`. The organization's audit log gets
+  `payment_total_mismatch`, each order's history a `payment_total_mismatch`
+  event. The retention job keeps both audit actions (pseudonymized, not
+  deleted).
+- **Finding them.** `GET /organizations/:id/orders?reviewRequired=true`
+  lists flagged orders (`false`: unflagged), and
+  `GET /organizations/:id/orders/stats` returns their count as
+  `reviewRequired`.
+- **Resolving.** `POST /organizations/:id/orders/:orderId/review/resolve`
+  with an optional `note` (up to 500 characters), for members with the
+  orders permission or admins (else 403). It clears `reviewRequired`,
+  keeps `totalMismatch`, stores `reviewResolvedAt`, `reviewResolvedBy` and
+  `reviewNote`, writes the order event `review_resolved` (with
+  `totalMismatch` and the note) and the audit entry
+  `payment_review_resolved` (note as reason), and notifies connected
+  clients. An order that is not flagged is returned unchanged.
+- **Money.** Resolving changes no amount. A shortfall is collected like
+  any open amount (cash, card, split); an excess stays booked as tip. A
+  correction beyond that goes through the existing refund and
+  cancellation paths.
 - **Refunds**: amounts refunded are rounded to the step; the last refund of
   an order absorbs the remainder so the order nets out exactly (extend the
   existing "last part takes the rounding" logic in `refund-calc.ts` /
@@ -515,8 +581,13 @@ rounding switch.
   them (not just compile — some failures only show at render time) with
   the printer agent's Jinja engine; fix any that fail before deploy. EUR
   organizations get their templates unchanged (§6), nothing to sweep.
-- The new partial index on `payments.provider_transaction_id` is a plain
-  `CREATE INDEX` — deploy off-hours (or switch to `CONCURRENTLY`).
+- The partial index on `payments.provider_transaction_id`
+  (`1845050000000`) is built with `CREATE INDEX CONCURRENTLY` outside the
+  migration transaction (tills keep booking during the deploy; it takes
+  longer on a large `payments` table). If the build is aborted, the next
+  run drops the INVALID leftover and builds it again.
+  `payment_transactions` (`1845060000000`) is a new empty table and locks
+  nothing; it is not backfilled (the lookup covers older rows).
 - Staging/scratch databases that ran the earlier migration names must be
   reset before migrating, or all five re-run under their new names and
   `1845010000000` fails (ON CONFLICT target mismatch on the old
@@ -535,10 +606,12 @@ rounding switch.
   template predates the per-rate tax loop.
 - Treuhänder: confirm the mixed-rate receipt form (gross per rate on CH
   receipts).
-- Not part of this work: an already-charged card that exceeds the amount
-  now due books the excess as tip on the last order (as token overpayment
-  does) and flags the order; that tip also counts toward waiter card-tip
-  payouts. Left as is for the maintainers.
+- Maintainer decision (review of #224, finding 4): an already charged
+  card whose amount differs from the amount now due is booked as charged
+  and flagged — a shortfall stays open, an excess is booked as tip of the
+  last order and counts toward waiter card-tip payouts (see "Review
+  process for flagged orders", §3). With a client that sends
+  `expectedTotal`, this applies to German organizations too.
 
 ## Known limits (stated, not built)
 
