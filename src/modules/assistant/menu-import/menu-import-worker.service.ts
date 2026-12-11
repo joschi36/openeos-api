@@ -23,6 +23,7 @@ import { IconSuggestionService } from '../icon-suggestion.service';
 import { describeMenuImportFailure } from './menu-import-errors';
 import { deleteFiles, readFiles } from './menu-import-files';
 import {
+  MENU_EXTRACTION_SCHEMA,
   MENU_EXTRACTION_SCHEMA_NAME,
   MENU_TAX_RATES,
   RawMenuExtraction,
@@ -174,13 +175,17 @@ export class MenuImportWorkerService {
     });
     const batches = files.length > 0 ? this.inputFiles.batches(files) : [[]];
 
-    // Saetze und Vorschlagsregel nach dem Land der Organisation.
+    // Schweiz: eigene Vorschlagsregel und die Saetze des Landes im Schema.
+    // Alle anderen Laender: Prompt und Schema wie bisher (Byte fuer Byte),
+    // `mapExtraction` bildet den Vorschlag danach auf die Saetze der
+    // Organisation ab.
     const organization = await this.organizationRepository.findOne({
       where: { id: menuImport.organizationId },
     });
-    const rates = await this.menuRates(organization);
+    const swiss = (organization?.country ?? '').toUpperCase() === 'CH';
+    const rates = swiss ? await this.menuRates(organization) : MENU_TAX_RATES;
     const system = menuExtractionSystemPrompt(organization?.country);
-    const schema = menuExtractionSchema(rates);
+    const schema = swiss ? menuExtractionSchema(rates) : MENU_EXTRACTION_SCHEMA;
 
     const parts: RawMenuExtraction[] = [];
     let lastValue: unknown = null;
@@ -268,11 +273,11 @@ export class MenuImportWorkerService {
   }
 
   /**
-   * Saetze, die das Modell vorschlagen darf: die des Landes der
-   * Organisation (heute), ohne den Sondersatz (Beherbergung, fuer Produkte
+   * Schweiz: Saetze, die das Modell vorschlagen darf — die des Landes
+   * (heute), ohne den Sondersatz (Beherbergung, fuer Produkte
    * ausgeblendet). Steuerbefreite Organisationen bekommen dieselben Saetze
    * zur Auswahl — den Vorschlag setzt `mapExtraction` dann auf 0, wie
-   * bisher. Ohne bekanntes Land die deutschen Saetze (wie bisher).
+   * bisher. Ohne Dienst oder Saetze die deutschen (wie bisher).
    */
   private async menuRates(
     organization: Organization | null,

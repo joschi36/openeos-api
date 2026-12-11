@@ -29,9 +29,10 @@ import { AiProviderError } from '../../ai/ai-provider.error';
  * jeder Weiterverarbeitung mit class-validator geprueft — Zeile fuer
  * Zeile, damit ein fehlerhaftes Produkt nicht den ganzen Import kostet.
  *
- * Die Steuersaetze im Schema sind die der Organisation (Land, heute);
- * ohne Angabe die deutschen (`MENU_TAX_RATES`). Der Prompt hat je Land
- * eine eigene Vorschlagsregel (`menuExtractionSystemPrompt`).
+ * Schweizer Organisationen bekommen die Saetze ihres Landes im Schema
+ * (`menuExtractionSchema`) und eine eigene Vorschlagsregel im Prompt
+ * (`menuExtractionSystemPrompt`); alle anderen Schema und Prompt wie
+ * bisher (`MENU_EXTRACTION_SCHEMA`, `MENU_EXTRACTION_SYSTEM_PROMPT`).
  */
 export const MENU_TAX_RATES = [0, 7, 19] as const;
 export const MENU_CONFIDENCES = ['high', 'medium', 'low'] as const;

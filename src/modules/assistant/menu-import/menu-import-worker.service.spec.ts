@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -329,6 +330,41 @@ describe('MenuImportWorkerService', () => {
     };
     expect(request.system).toBe(MENU_EXTRACTION_SYSTEM_PROMPT);
   });
+
+  /*
+   * Ausser in der Schweiz geht dieselbe Anfrage an das Modell wie vor CHF:
+   * SHA-256 von `JSON.stringify(MENU_EXTRACTION_SCHEMA)` und von
+   * `MENU_EXTRACTION_SYSTEM_PROMPT` auf origin/dev (b65975b).
+   */
+  it.each([
+    ['DE, VAT-liable', { country: 'DE', settings: { vatExempt: false } }],
+    ['AT, VAT-liable', { country: 'AT', settings: { vatExempt: false } }],
+    ['without country', { country: null, settings: { vatExempt: true } }],
+  ])(
+    '%s: schema and prompt byte-identical to dev',
+    async (_label, organization) => {
+      const ctx = setup({
+        extraction,
+        organization: { id: ORG, ...organization },
+        seededTaxRates: true,
+      });
+      cleanups.push(ctx.uploadDir);
+      ctx.add({ id: 'import-dev', source: 'text', inputText: 'Bier 3 €' });
+      await ctx.service.process('import-dev');
+      const request = (ctx.extractStructured.mock.calls[0] as unknown[])[0] as {
+        system: string;
+        schema: unknown;
+      };
+      const sha = (text: string) =>
+        createHash('sha256').update(text).digest('hex');
+      expect(sha(JSON.stringify(request.schema))).toBe(
+        '4b1cadecf11bcb860772bfb55d71e7b64167c603b65516741816b0285db6ff42',
+      );
+      expect(sha(request.system)).toBe(
+        '85f169ceaf2e2ff52c3b70a5c3f00839ca342e94e818ca4f685ceac50fb065db',
+      );
+    },
+  );
 
   it('wraps pasted text as untrusted data and sends no files', async () => {
     const ctx = setup({ extraction });
