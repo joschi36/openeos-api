@@ -4102,7 +4102,7 @@
     },
     "/api/device-api/orders": {
       "post": {
-        "description": "Tischbetrieb je Gerät und Veranstaltung (Spezifikation §2.3). Mit `clientRequestId` idempotent: eine Wiederholung liefert die bestehende Bestellung mit HTTP 200, ohne erneuten Küchenbon. Mit `payment` werden Bestellung und Zahlung in einer Transaktion gebucht; im Kassiermodus `immediate` ist das Pflicht (sonst 400 ORDER_PAYMENT_REQUIRED) — Küchenbon und Stationen bekommen die Bestellung dann erst nach der Zahlung.",
+        "description": "Tischbetrieb je Gerät und Veranstaltung (Spezifikation §2.3). Mit `clientRequestId` idempotent: eine Wiederholung liefert die bestehende Bestellung mit HTTP 200, ohne erneuten Küchenbon. Mit `payment` werden Bestellung und Zahlung in einer Transaktion gebucht; im Kassiermodus `immediate` ist das Pflicht (sonst 400 ORDER_PAYMENT_REQUIRED) — Küchenbon und Stationen bekommen die Bestellung dann erst nach der Zahlung. Mit `payment` trägt die Antwort `paymentReplayed`: `true`, wenn die Zahlung (z. B. bei einer Wiederholung mit derselben `clientRequestId`) schon gebucht war und nichts neu gebucht wurde. Ist die Transaktions-ID einer Karten-/SumUp-Zahlung in der Organisation schon gebucht (z. B. dieselbe Anlage noch einmal ohne `clientRequestId`): 409 PAYMENT_TRANSACTION_ALREADY_BOOKED — keine Bestellung, keine Zahlung, kein Küchenbon.",
         "operationId": "deviceApi_createOrder",
         "parameters": [
           {
@@ -4236,6 +4236,51 @@
           }
         },
         "summary": "Bestellverlauf der Kasse (Filter und Seiten serverseitig)",
+        "tags": [
+          "Device API"
+        ]
+      }
+    },
+    "/api/device-api/orders/quote": {
+      "post": {
+        "description": "Design §3: die Kasse rechnet den Zahlbetrag nicht selbst. Sie fragt ihn hier ab (dieselbe Rechnung wie `POST /device-api/payments/batch`: Rabatt von hinten verteilt, jede Bestellung neu gerundet, Trinkgeld auf die letzte, Wertmarken zuerst), kassiert genau `due` — bei SumUp vor der Buchung am Lesegerät — und schickt ihn als `expectedTotal` mit. Antwort: `{ orders: [{ id, total, roundingAmount }], due, tip, tokenAmount, currency }`. Nichts wird gesperrt oder gespeichert. Fehler wie bei der Sammelzahlung (404, 400 storniert, 409 ORDER_ALREADY_PAID, 400 AMOUNT_NOT_ON_STEP).",
+        "operationId": "deviceApi_quoteOrders",
+        "parameters": [
+          {
+            "name": "X-Device-Token",
+            "in": "header",
+            "description": "Device authentication token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Waiter-Session",
+            "in": "header",
+            "description": "Token der Bedienungs-Sitzung (POST /device-api/waiter-session). Pflicht, wenn das Gerät im Modus „gemeinsame Kasse“ (`waiterMode: shared`) läuft; sonst 403 WAITER_SESSION_REQUIRED.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchQuoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Quote the payable total of open orders (books nothing)",
         "tags": [
           "Device API"
         ]
@@ -5037,7 +5082,7 @@
     },
     "/api/device-api/payments/batch": {
       "post": {
-        "description": "Alles oder nichts: ist eine Bestellung bereits bezahlt, kommt 409 ORDER_ALREADY_PAID und nichts wird gebucht. Mit aktiver Cloud-TSE trägt jede Zahlung `tse` (Kassenbeleg oder Ausfallvermerk).",
+        "description": "Alles oder nichts: ist eine Bestellung bereits bezahlt, kommt 409 ORDER_ALREADY_PAID und nichts wird gebucht. Mit aktiver Cloud-TSE trägt jede Zahlung `tse` (Kassenbeleg oder Ausfallvermerk). Wiederholung einer schon gebuchten Kassierung (gleiche `requestId` ohne Widerspruch oder gleiche Transaktions-ID, auch wenn eine Bestellung inzwischen bezahlt ist): nichts wird neu gebucht, die Antwort ist der gebuchte Stand mit `replayed: true` (sonst `replayed: false`). Ist die Transaktions-ID einer Karten-/SumUp-Zahlung in der Organisation schon für andere Bestellungen gebucht (die Anfrage nennt auch Bestellungen, die nicht zu jener Buchung gehören): 409 PAYMENT_TRANSACTION_ALREADY_BOOKED, nichts wird gebucht — egal ob die Bestellungen offen oder bezahlt sind.",
         "operationId": "deviceTables_payBatch",
         "parameters": [
           {
@@ -6075,6 +6120,16 @@
               "example": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6153,6 +6208,7 @@
                       "pfandTotal": 2,
                       "roundingAmount": 0,
                       "notes": null,
+                      "metadata": {},
                       "priority": "normal",
                       "fulfillmentType": "table_service",
                       "estimatedReadyAt": null,
@@ -6202,6 +6258,7 @@
                       "pfandTotal": 0,
                       "roundingAmount": 0,
                       "notes": null,
+                      "metadata": {},
                       "priority": "normal",
                       "fulfillmentType": "counter_pickup",
                       "estimatedReadyAt": null,
@@ -6438,6 +6495,16 @@
               "example": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6613,6 +6680,16 @@
             "description": "Testbestellungen (Veranstaltung im Testmodus): `true` nur Testbestellungen, `false` nur echte; ohne Angabe beide",
             "schema": {
               "example": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
               "type": "boolean"
             }
           },
@@ -7104,6 +7181,56 @@
           }
         ],
         "summary": "Bestellung abschließen",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/organizations/{organizationId}/orders/{orderId}/review/resolve": {
+      "post": {
+        "description": "Eine schon belastete Karte mit abweichendem Betrag (oder Eingaben außerhalb des Rappen-Schritts) wird gebucht und die Bestellung markiert (`metadata.reviewRequired`, Liste mit `reviewRequired=true`). Hier wird die Prüfung abgeschlossen: das Kennzeichen fällt weg, `metadata.totalMismatch` bleibt, dazu `reviewResolvedAt`/`reviewResolvedBy` und die Notiz; Eintrag im Verlauf (`review_resolved`) und im Protokoll. Recht „Bestellungen“ oder Admin (sonst 403 ORDERS_PERMISSION_REQUIRED). Nicht markiert: keine Änderung.",
+        "operationId": "orders_resolveReview",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "description": "ID der Organisation",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveOrderReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Prüfhinweis einer Bestellung erledigen",
         "tags": [
           "Orders"
         ]
@@ -13582,6 +13709,8 @@
                 "tax_rate_closed",
                 "tax_rate_succeeded",
                 "dsfinvk_exported",
+                "payment_total_mismatch",
+                "payment_review_resolved",
                 "waiter_created",
                 "waiter_updated",
                 "waiter_pin_reset",
@@ -24890,13 +25019,18 @@
           "providerTransactionId": {
             "type": "string",
             "example": "TX-12345",
-            "description": "Transaktions-ID des Zahlungsanbieters (z. B. SumUp)"
+            "description": "Transaktions-ID des Zahlungsanbieters (z. B. SumUp), an jeder Zahlung gespeichert. Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung und wird je Organisation nur einmal gebucht: dieselbe ID noch einmal für dieselben Bestellungen (oder einen Teil davon) ist eine Wiederholung — nichts wird neu gebucht (`replayed: true`); für andere, weitere oder neue Bestellungen kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht oder angelegt."
           },
           "metadata": {
             "type": "object",
             "example": {
               "terminalId": "T001"
             }
+          },
+          "expectedTotal": {
+            "type": "number",
+            "example": 12.3,
+            "description": "Der kassierte Betrag, wie ihn `POST /device-api/orders/quote` als `due` genannt hat (Geld in der Zahlart inkl. Trinkgeld, ohne Marken). Weicht der Zahlbetrag ab: bei Bar und anderen Zahlarten ohne geflossenes Geld 409 PAYABLE_TOTAL_MISMATCH (params.due); bei `card`/`sumup_terminal` (schon belastet) wird der kassierte Betrag gebucht — Mehrbetrag als Trinkgeld auf die letzte Bestellung, Minderbetrag bleibt offen — und die Bestellungen werden zur Prüfung markiert. Ohne Angabe (ältere Kasse): wie bisher."
           },
           "discountAmount": {
             "type": "number",
@@ -25011,6 +25145,43 @@
           }
         }
       },
+      "BatchQuoteDto": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "description": "Vom Gast erhaltene Wertmarken (nur „Alle Funktionen“, in Deutschland nur mit aktiver Cloud-TSE). Ihr Wert deckt zuerst, was die Marken decken dürfen; den Rest kassiert `paymentMethod`. Wechselgeld in Marken gibt es nicht.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenTenderDto"
+            }
+          },
+          "tokenExcessAsTip": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sind die Marken mehr wert als offen ist, wird der Rest als Trinkgeld gebucht (der Gast verzichtet auf Wechselgeld). Ohne diese Bestätigung: 400 TOKEN_OVERPAYMENT."
+          },
+          "orderIds": {
+            "description": "Zu kassierende Bestellungen (1–50), Reihenfolge wie bei der Sammelzahlung: Trinkgeld auf die letzte, Rabatt von hinten verteilt.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tipAmount": {
+            "type": "number",
+            "example": 2,
+            "description": "Trinkgeld"
+          },
+          "discountAmount": {
+            "type": "number",
+            "example": 4.5,
+            "description": "Eingetippter Rabatt (wie bei der Sammelzahlung verteilt)"
+          }
+        },
+        "required": [
+          "orderIds"
+        ]
+      },
       "CreatePaymentDto": {
         "type": "object",
         "properties": {
@@ -25042,7 +25213,7 @@
           "providerTransactionId": {
             "type": "string",
             "example": "pi_1234567890",
-            "description": "Transaktions-ID des Zahlungsanbieters"
+            "description": "Transaktions-ID des Zahlungsanbieters. Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung: ist sie in der Organisation schon gebucht (Zahlung einer Bestellung oder Markenverkauf), kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht."
           },
           "metadata": {
             "type": "object",
@@ -25434,7 +25605,7 @@
           "providerTransactionId": {
             "type": "string",
             "example": "TX-12345",
-            "description": "Transaktions-ID des Zahlungsanbieters (z. B. SumUp), an jeder Zahlung gespeichert"
+            "description": "Transaktions-ID des Zahlungsanbieters (z. B. SumUp), an jeder Zahlung gespeichert. Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung und wird je Organisation nur einmal gebucht: dieselbe ID noch einmal für dieselben Bestellungen (oder einen Teil davon) ist eine Wiederholung — nichts wird neu gebucht (`replayed: true`); für andere, weitere oder neue Bestellungen kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht oder angelegt."
           },
           "metadata": {
             "type": "object",
@@ -25451,6 +25622,16 @@
           "discountReason": {
             "type": "string",
             "example": "Freigetränk"
+          },
+          "expectedTotal": {
+            "type": "number",
+            "example": 12.3,
+            "description": "Der kassierte Betrag, wie ihn `POST /device-api/orders/quote` als `due` genannt hat (Geld in der Zahlart inkl. Trinkgeld, ohne Marken). Weicht der Zahlbetrag ab: bei Bar und anderen Zahlarten ohne geflossenes Geld 409 PAYABLE_TOTAL_MISMATCH (params.due); bei `card`/`sumup_terminal` (schon belastet) wird der kassierte Betrag gebucht — Mehrbetrag als Trinkgeld auf die letzte Bestellung, Minderbetrag bleibt offen — und die Bestellungen werden zur Prüfung markiert. Ohne Angabe (ältere Kasse): wie bisher."
+          },
+          "requestId": {
+            "type": "string",
+            "example": "b3c1f6c2-6f1e-4d55-9d1f-3a2e7c9b0a11",
+            "description": "Kennung der Belastung: eine neue Kennung (z. B. UUID) je Kassierung bzw. Kartenbelastung — nur Wiederholungen derselben Belastung senden dieselbe. Nie die `clientRequestId` einer Bestellung oder eine frühere Kennung für eine spätere Zahlung (z. B. den Rest nach einer Unterdeckung) wiederverwenden. Steht an jeder Zahlung; eine Wiederholung mit derselben Kennung, gleicher Zahlart, gleicher (oder fehlender) Transaktions-ID und gleichem `expectedTotal` bucht nichts erneut und liefert den gebuchten Stand mit `replayed: true`. Widerspricht die Anfrage der gebuchten Zahlung, wird sie als neue Zahlung gebucht."
           }
         },
         "required": [
@@ -25881,6 +26062,16 @@
             "type": "string",
             "example": "Medium gebraten",
             "description": "Notizen für die Küche"
+          }
+        }
+      },
+      "ResolveOrderReviewDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Rest bar nachkassiert",
+            "description": "Notiz zur Prüfung (steht im Verlauf und im Protokoll)"
           }
         }
       },
@@ -27523,7 +27714,7 @@
           "providerTransactionId": {
             "type": "string",
             "example": "pi_1234567890",
-            "description": "Transaktions-ID des Zahlungsanbieters"
+            "description": "Transaktions-ID des Zahlungsanbieters. Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung: ist sie in der Organisation schon gebucht (Zahlung einer Bestellung oder Markenverkauf), kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht."
           },
           "metadata": {
             "type": "object",
@@ -28962,7 +29153,7 @@
           },
           "providerTransactionId": {
             "type": "string",
-            "description": "SumUp-Transaktion (Karte am Lesegerät)"
+            "description": "SumUp-Transaktion (Karte am Lesegerät). Bei `card`/`sumup_terminal` steht eine ID für genau eine Belastung: ist sie in der Organisation schon gebucht (Zahlung einer Bestellung oder Markenverkauf), kommt 409 PAYMENT_TRANSACTION_ALREADY_BOOKED (params.providerTransactionId), und nichts wird gebucht."
           }
         },
         "required": [

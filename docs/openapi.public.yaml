@@ -454,6 +454,13 @@ paths:
           schema:
             example: false
             type: boolean
+        - name: reviewRequired
+          required: false
+          in: query
+          description: "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle"
+          schema:
+            example: true
+            type: boolean
       responses:
         "200":
           description: Bestellungen der Organisation, neueste zuerst
@@ -517,6 +524,7 @@ paths:
                     pfandTotal: 2
                     roundingAmount: 0
                     notes: null
+                    metadata: &a5 {}
                     priority: normal
                     fulfillmentType: table_service
                     estimatedReadyAt: null
@@ -562,6 +570,7 @@ paths:
                     pfandTotal: 0
                     roundingAmount: 0
                     notes: null
+                    metadata: *a5
                     priority: normal
                     fulfillmentType: counter_pickup
                     estimatedReadyAt: null
@@ -586,7 +595,7 @@ paths:
                   hasNext: false
                   hasPrev: false
       security:
-        - &a5
+        - &a6
           JWT-auth: []
         - API-token: []
       summary: Bestellungen auflisten
@@ -732,11 +741,18 @@ paths:
           schema:
             example: false
             type: boolean
+        - name: reviewRequired
+          required: false
+          in: query
+          description: "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle"
+          schema:
+            example: true
+            type: boolean
       responses:
         "200":
           description: ""
       security:
-        - *a5
+        - *a6
         - API-token: []
       summary: Bestellstatistik
       tags:
@@ -855,6 +871,13 @@ paths:
           schema:
             example: false
             type: boolean
+        - name: reviewRequired
+          required: false
+          in: query
+          description: "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle"
+          schema:
+            example: true
+            type: boolean
         - name: variant
           required: false
           in: query
@@ -876,7 +899,7 @@ paths:
 
                 SF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR;0,00\r\n"
       security:
-        - *a5
+        - *a6
         - API-token: []
       summary: Bestellungen als CSV exportieren
       tags:
@@ -905,7 +928,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a5
+        - *a6
         - API-token: []
       summary: Bestellung abrufen
       tags:
@@ -927,7 +950,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a6
+        - &a7
           JWT-auth: []
         - API-token: []
       summary: Pfandarten auflisten
@@ -955,7 +978,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a6
+        - *a7
         - API-token: []
       summary: Pfandart anlegen
       tags:
@@ -977,7 +1000,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a6
+        - *a7
         - API-token: []
       summary: Pfand-Altsaldo
       tags:
@@ -1006,7 +1029,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a6
+        - *a7
         - API-token: []
       summary: Pfandart abrufen
       tags:
@@ -1040,7 +1063,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a6
+        - *a7
         - API-token: []
       summary: Pfandart ändern
       tags:
@@ -1062,7 +1085,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a7
+        - &a8
           JWT-auth: []
         - API-token: []
       summary: Bereiche und Tische auflisten
@@ -1090,7 +1113,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Bereich anlegen
       tags:
@@ -1118,7 +1141,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Bereiche sortieren
       tags:
@@ -1153,7 +1176,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Bereich ändern
       tags:
@@ -1188,7 +1211,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Tischplan eines Bereichs speichern
       tags:
@@ -1216,7 +1239,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Tisch anlegen
       tags:
@@ -1244,7 +1267,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Tischserie anlegen
       tags:
@@ -1279,7 +1302,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a7
+        - *a8
         - API-token: []
       summary: Tisch ändern
       tags:
@@ -1389,7 +1412,7 @@ paths:
                     realSalesFrom: 2026-07-09T16:00:00.000Z
                     realSalesUntil: 2026-07-13T10:00:00.000Z
                     presaleEnabled: false
-                    phaseDetails: &a8
+                    phaseDetails: &a9
                       datePhases: true
                       businessDaysFrom: 2026-07-10T04:00:00.000Z
                       businessDaysUntil: 2026-07-13T04:00:00.000Z
@@ -1436,7 +1459,7 @@ paths:
                     realSalesFrom: 2026-07-09T16:00:00.000Z
                     realSalesUntil: 2026-07-13T10:00:00.000Z
                     presaleEnabled: false
-                    phaseDetails: *a8
+                    phaseDetails: *a9
                 meta:
                   page: 1
                   limit: 20
@@ -1445,7 +1468,7 @@ paths:
                   hasNext: false
                   hasPrev: false
       security:
-        - &a9
+        - &a10
           JWT-auth: []
         - API-token: []
       summary: Veranstaltungen auflisten
@@ -1473,7 +1496,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a9
+        - *a10
         - API-token: []
       summary: Veranstaltung anlegen
       tags:
@@ -1495,7 +1518,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a9
+        - *a10
         - API-token: []
       summary: Aktive Veranstaltung abrufen
       tags:
@@ -1524,7 +1547,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a9
+        - *a10
         - API-token: []
       summary: Veranstaltung abrufen
       tags:
@@ -1558,7 +1581,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a9
+        - *a10
         - API-token: []
       summary: Veranstaltung ändern
       tags:
@@ -1600,7 +1623,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a9
+        - *a10
         - API-token: []
       summary: Katalog aus anderer Veranstaltung kopieren
       tags:
@@ -1622,7 +1645,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a10
+        - &a11
           JWT-auth: []
         - API-token: []
       summary: Kategorien auflisten (je Veranstaltung)
@@ -1650,7 +1673,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a10
+        - *a11
         - API-token: []
       summary: Kategorie anlegen
       tags:
@@ -1679,7 +1702,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a10
+        - *a11
         - API-token: []
       summary: Kategorie abrufen
       tags:
@@ -1713,7 +1736,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a10
+        - *a11
         - API-token: []
       summary: Kategorie ändern
       tags:
@@ -1741,7 +1764,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a10
+        - *a11
         - API-token: []
       summary: Kategorien sortieren
       tags:
@@ -1892,7 +1915,7 @@ paths:
                   hasNext: false
                   hasPrev: false
       security:
-        - &a11
+        - &a12
           JWT-auth: []
         - API-token: []
       summary: Produkte auflisten (je Veranstaltung)
@@ -1920,7 +1943,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Produkt anlegen
       tags:
@@ -1948,7 +1971,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Produkte importieren (CSV)
       tags:
@@ -1977,7 +2000,7 @@ paths:
 
                 Getränke;Cola 0,5 l;;3,50;19;1,00;cola;;;;ja;nein;0;1\r\n"
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Produkte als CSV exportieren
       tags:
@@ -1999,7 +2022,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Lagerbestand-Warnungen auflisten
       tags:
@@ -2028,7 +2051,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Produkt abrufen
       tags:
@@ -2062,7 +2085,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Produkt ändern
       tags:
@@ -2104,7 +2127,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a11
+        - *a12
         - API-token: []
       summary: Verfügbarkeit eines Produkts setzen
       tags:
@@ -2145,7 +2168,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a12
+        - &a13
           JWT-auth: []
         - API-token: []
       summary: Bon-Vorlagen auflisten
@@ -2173,7 +2196,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a12
+        - *a13
         - API-token: []
       summary: Bon-Vorlage anlegen
       tags:
@@ -2202,7 +2225,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a12
+        - *a13
         - API-token: []
       summary: Bon-Vorlage abrufen
       tags:
@@ -2236,7 +2259,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a12
+        - *a13
         - API-token: []
       summary: Bon-Vorlage ändern
       tags:
@@ -2265,7 +2288,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a12
+        - *a13
         - API-token: []
       summary: Bon-Vorlage als Vorschau rendern
       tags:
@@ -2328,7 +2351,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a13
+        - &a14
           JWT-auth: []
         - API-token: []
       summary: Umsatzbericht
@@ -2392,7 +2415,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatz und Umsatzsteuer je Steuersatz
       tags:
@@ -2413,7 +2436,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Kleinunternehmer-Grenzen (§ 19 UStG)
       tags:
@@ -2476,7 +2499,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatzbericht je Produkt
       tags:
@@ -2539,7 +2562,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Zahlungsbericht je Zahlart
       tags:
@@ -2602,7 +2625,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatz je Stunde
       tags:
@@ -2665,7 +2688,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatz je Bestellkanal
       tags:
@@ -2728,7 +2751,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatzbericht je Kategorie
       tags:
@@ -2791,7 +2814,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Netto-Abgleich Produkte und Kategorien
       tags:
@@ -2854,7 +2877,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Umsatz je Gerät
       tags:
@@ -2875,7 +2898,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Bestandsbericht
       tags:
@@ -2938,7 +2961,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Bestandsbewegungen
       tags:
@@ -3028,7 +3051,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Bericht exportieren (CSV, Excel, JSON)
       tags:
@@ -3049,7 +3072,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Systemstatus
       tags:
@@ -3070,7 +3093,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a13
+        - *a14
         - API-token: []
       summary: Letzte Aktivitäten
       tags:
@@ -3092,7 +3115,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a14
+        - &a15
           JWT-auth: []
         - API-token: []
       summary: Schichtpläne auflisten
@@ -3120,7 +3143,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan anlegen
       tags:
@@ -3149,7 +3172,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan abrufen
       tags:
@@ -3183,7 +3206,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan ändern
       tags:
@@ -3212,7 +3235,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan veröffentlichen
       tags:
@@ -3241,7 +3264,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan schließen
       tags:
@@ -3270,7 +3293,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichtplan als PDF exportieren
       tags:
@@ -3299,7 +3322,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Jobs auflisten (je Schichtplan)
       tags:
@@ -3333,7 +3356,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Job anlegen
       tags:
@@ -3368,7 +3391,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Job ändern
       tags:
@@ -3397,7 +3420,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schichten auflisten (je Job)
       tags:
@@ -3431,7 +3454,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schicht anlegen
       tags:
@@ -3474,7 +3497,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Mehrere Schichten anlegen
       tags:
@@ -3509,7 +3532,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Schicht ändern
       tags:
@@ -3538,7 +3561,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Helfer-Anmeldungen auflisten (je Schichtplan)
       tags:
@@ -3573,7 +3596,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Anmeldung annehmen
       tags:
@@ -3608,7 +3631,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Anmeldung ablehnen
       tags:
@@ -3643,7 +3666,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Anmeldung ändern
       tags:
@@ -3678,7 +3701,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Interne Notiz zur Anmeldung setzen
       tags:
@@ -3713,7 +3736,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a14
+        - *a15
         - API-token: []
       summary: Helfer in Schicht eintragen
       tags:
@@ -3735,7 +3758,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a15
+        - &a16
           JWT-auth: []
         - API-token: []
       summary: Stationen auflisten (je Veranstaltung)
@@ -3763,7 +3786,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a15
+        - *a16
         - API-token: []
       summary: Station anlegen
       tags:
@@ -3792,7 +3815,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a15
+        - *a16
         - API-token: []
       summary: Station abrufen
       tags:
@@ -3826,7 +3849,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a15
+        - *a16
         - API-token: []
       summary: Station ändern
       tags:
@@ -3854,7 +3877,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a16
+        - &a17
           JWT-auth: []
         - API-token: []
       summary: Markentypen (Wertmarken) auflisten
@@ -3882,7 +3905,7 @@ paths:
         "201":
           description: ""
       security:
-        - *a16
+        - *a17
         - API-token: []
       summary: Markentyp anlegen
       tags:
@@ -3916,7 +3939,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a16
+        - *a17
         - API-token: []
       summary: Markentyp ändern
       tags:
@@ -3965,7 +3988,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a16
+        - *a17
         - API-token: []
       summary: "Wertmarken: verkauft, eingelöst, zurückgegeben, Rücktausch, im Umlauf"
       tags:
@@ -4030,7 +4053,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a16
+        - *a17
         - API-token: []
       summary: Verkäufe und Rücktausch von Wertmarken
       tags:
@@ -4079,7 +4102,7 @@ paths:
         "200":
           description: ""
       security:
-        - &a17
+        - &a18
           JWT-auth: []
         - API-token: []
       summary: Webhook-Einstellungen des Servers
@@ -4131,7 +4154,7 @@ paths:
                     createdAt: 2026-11-10T17:55:02.000Z
                     updatedAt: 2026-11-10T18:04:13.511Z
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Webhooks auflisten
       tags:
@@ -4194,7 +4217,7 @@ paths:
         "503":
           description: WEBHOOKS_DISABLED
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Webhook anlegen
       tags:
@@ -4223,7 +4246,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Webhook abrufen
       tags:
@@ -4251,7 +4274,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a17
+        - *a18
       summary: Webhook löschen
       tags:
         - Webhooks
@@ -4283,7 +4306,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Webhook ändern
       tags:
@@ -4312,7 +4335,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Signatur-Geheimnis erneuern
       tags:
@@ -4360,7 +4383,7 @@ paths:
                   redeliveryOf: null
                   createdAt: 2026-11-10T18:04:13.250Z
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Test senden
       tags:
@@ -4450,7 +4473,7 @@ paths:
                   hasNext: false
                   hasPrev: false
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Zustellprotokoll
       tags:
@@ -4486,7 +4509,7 @@ paths:
         "200":
           description: ""
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Zustellung abrufen
       tags:
@@ -4522,7 +4545,7 @@ paths:
         "202":
           description: ""
       security:
-        - *a17
+        - *a18
         - API-token: []
       summary: Erneut senden
       tags:
@@ -4931,7 +4954,7 @@ components:
           nullable: true
         shape:
           type: string
-          enum: &a18
+          enum: &a19
             - rect
             - round
         x:
@@ -5015,7 +5038,7 @@ components:
           nullable: true
         shape:
           type: string
-          enum: *a18
+          enum: *a19
         x:
           type: number
         y:
@@ -5813,7 +5836,7 @@ components:
           description: Nennwert in Euro (Verkaufspreis = Einlösewert)
         kind:
           type: string
-          enum: &a19
+          enum: &a20
             - multi_purpose
             - single_purpose
           default: multi_purpose
@@ -5864,7 +5887,7 @@ components:
           description: Nennwert in Euro (Verkaufspreis = Einlösewert)
         kind:
           type: string
-          enum: *a19
+          enum: *a20
           default: multi_purpose
           description: "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
         vatRate:
@@ -5933,7 +5956,7 @@ components:
           description: Abonnierte Ereignisse (mindestens eines)
           items:
             type: string
-            enum: &a20
+            enum: &a21
               - order.created
               - order.paid
               - order.completed
@@ -5974,7 +5997,7 @@ components:
           type: array
           items:
             type: string
-            enum: *a20
+            enum: *a21
         active:
           type: boolean
           description: Ein- oder ausschalten. Einschalten setzt eine automatische Abschaltung und die Fehlerserie zurück.

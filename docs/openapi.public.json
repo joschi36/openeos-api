@@ -684,6 +684,16 @@
               "example": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -762,6 +772,7 @@
                       "pfandTotal": 2,
                       "roundingAmount": 0,
                       "notes": null,
+                      "metadata": {},
                       "priority": "normal",
                       "fulfillmentType": "table_service",
                       "estimatedReadyAt": null,
@@ -811,6 +822,7 @@
                       "pfandTotal": 0,
                       "roundingAmount": 0,
                       "notes": null,
+                      "metadata": {},
                       "priority": "normal",
                       "fulfillmentType": "counter_pickup",
                       "estimatedReadyAt": null,
@@ -1047,6 +1059,16 @@
               "example": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1222,6 +1244,16 @@
             "description": "Testbestellungen (Veranstaltung im Testmodus): `true` nur Testbestellungen, `false` nur echte; ohne Angabe beide",
             "schema": {
               "example": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reviewRequired",
+            "required": false,
+            "in": "query",
+            "description": "Zur Prüfung markiert (schon belastete Karte mit abweichendem Betrag oder Eingaben außerhalb des Rappen-Schritts): `true` nur markierte, `false` nur unmarkierte; ohne Angabe alle",
+            "schema": {
+              "example": true,
               "type": "boolean"
             }
           },
