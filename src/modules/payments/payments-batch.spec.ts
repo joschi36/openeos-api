@@ -898,6 +898,74 @@ describe('PaymentsBatchService.payBatch — CHF rounding', () => {
       expect(byId(db.orders, 'o1').discountAmount).toBe(0);
     });
 
+    /*
+     * Schon belastete Karte (Design §3): nie abgelehnt. Ohne den Teil C
+     * (Abfrage des Betrags, Pruefmarkierung) wird sie gebucht wie gesendet,
+     * ohne Markierung; C markiert sie spaeter zur Pruefung.
+     */
+    it.each([PaymentMethod.CARD, PaymentMethod.SUMUP_TERMINAL] as const)(
+      'an already charged %s with tip 0.32 is booked as sent, no rejection, no flag',
+      async (paymentMethod) => {
+        const { db, pay } = swiss();
+        db.organization.settings = {
+          ...(db.organization.settings as Record<string, unknown>),
+          integrations: { sumup: { enabled: true } },
+        };
+        threeOrders(db, [['o1', 4.3, 4.3, 0]]);
+
+        const result = await pay({
+          orderIds: ['o1'],
+          paymentMethod,
+          tipAmount: 0.32,
+        });
+
+        expect(byId(db.orders, 'o1')).toMatchObject({
+          tipAmount: 0.32,
+          total: 4.62,
+          paidAmount: 4.62,
+          paymentStatus: PaymentStatus.PAID,
+        });
+        expect(result.totalPaid).toBe(4.62);
+        expect(db.payments).toHaveLength(1);
+        expect(db.payments[0]).toMatchObject({
+          amount: 4.62,
+          tipAmount: 0.32,
+          paymentMethod,
+        });
+        // Keine Pruefmarkierung (kommt erst mit C): nur die ueblichen
+        // Angaben der Sammelzahlung.
+        expect(Object.keys(db.payments[0].metadata as object).sort()).toEqual([
+          'batchId',
+          'batchOrderCount',
+        ]);
+        expect(byId(db.orders, 'o1')).not.toHaveProperty('metadata');
+      },
+    );
+
+    it('an already charged card with an off-step discount 0.53 is booked (re-rounded), no flag', async () => {
+      const { db, pay } = swiss();
+      threeOrders(db, [['o1', 4.3, 4.3, 0]]);
+
+      const result = await pay({
+        orderIds: ['o1'],
+        paymentMethod: PaymentMethod.CARD,
+        discountAmount: 0.53,
+      });
+
+      // 4.30 − 0.53 = 3.77 → 3.75 (Rundung −0.02), wie jeder Rabatt.
+      expect(byId(db.orders, 'o1')).toMatchObject({
+        discountAmount: 0.53,
+        roundingAmount: -0.02,
+        total: 3.75,
+        paymentStatus: PaymentStatus.PAID,
+      });
+      expect(result.totalPaid).toBe(3.75);
+      expect(Object.keys(db.payments[0].metadata as object).sort()).toEqual([
+        'batchId',
+        'batchOrderCount',
+      ]);
+    });
+
     it('EUR is not affected (amountReceived 20.02, tip 0.52, discount 0.53)', async () => {
       const { db, pay } = setup();
       db.orders.push(order('o1'));
