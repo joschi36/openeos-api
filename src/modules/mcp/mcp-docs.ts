@@ -214,8 +214,8 @@ const PFAND_VAT_CH =
 
 /**
  * Doku fuer die Organisation des Tokens: EUR/Deutschland unveraendert
- * (`MCP_DOCS`); sonst Preis in der Waehrung mit ihrem Schritt (CHF 0.05)
- * und — wo Pfand kein Entgelt ist — die Schweizer Pfandregel.
+ * (`MCP_DOCS`); sonst Preis in der Waehrung der Organisation und — wo
+ * Pfand kein Entgelt ist — die Schweizer Pfandregel.
  */
 export function mcpDocsFor(
   org: McpOrgContext = { currency: CURRENCIES.EUR, pfandTaxable: true },
