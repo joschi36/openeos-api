@@ -421,6 +421,36 @@ describe('PaymentsBatchService.payBatch', () => {
     );
   });
 
+  it('EUR: a cashier discount only subtracts from total, also when total drifted from its parts', async () => {
+    const { db, pay, gateway } = setup();
+    // total 10.30 passt nicht zu subtotal 10 (aeltere/importierte
+    // Bestellung): wie bisher nur der Rabatt abgezogen, nichts neu gebildet.
+    db.orders.push(order('o1', { subtotal: 10, total: 10.3 }));
+    db.items.push(item('i1', 'o1'));
+
+    const result = await pay({
+      orderIds: ['o1'],
+      discountAmount: 1,
+      amountReceived: 20,
+    });
+
+    expect(byId(db.orders, 'o1')).toMatchObject({
+      discountAmount: 1,
+      roundingAmount: 0,
+      total: 9.3,
+      paidAmount: 9.3,
+      paymentStatus: PaymentStatus.PAID,
+    });
+    expect(db.payments.map((p) => p.amount)).toEqual([9.3]);
+    expect(result).toMatchObject({ totalPaid: 9.3, change: 10.7 });
+    expect(gateway.notifyOrderUpdated).toHaveBeenCalledWith(
+      ORG,
+      'event-1',
+      'o1',
+      expect.objectContaining({ discountAmount: 1, total: 9.3 }),
+    );
+  });
+
   it('settles orders without a payment when the discount covers them', async () => {
     const { db, pay, gateway } = setup();
     db.orders.push(order('o1', { subtotal: 4, total: 4 }));

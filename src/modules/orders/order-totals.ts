@@ -46,3 +46,29 @@ export function applyOrderRounding(
   order.roundingAmount = roundingCents / 100;
   order.total = (roundedCents + toCents(Number(order.tipAmount || 0))) / 100;
 }
+
+/**
+ * Rundung nachziehen, ohne `total` aus den Teilen neu zu bilden: fuer
+ * Stellen, die `total` schon selbst fortschreiben (Rabatt an der Kasse in
+ * der Sammelzahlung: `total -= Rabatt`). `roundingAmount` wird aus den
+ * Teilen neu berechnet wie in `applyOrderRounding`, `total` aendert sich nur
+ * um die Differenz zur bisherigen Rundung. EUR (Schritt 0,01): Rundung
+ * bleibt 0, `total` bleibt Byte fuer Byte, was der Aufrufer gesetzt hat —
+ * auch bei Bestellungen, deren `total` nicht genau aus den Teilen entsteht.
+ */
+export function applyRoundingDelta(
+  order: Order,
+  currency: CurrencyDefinition,
+): void {
+  const payableCents = toCents(payableBeforeRounding(order));
+  const roundedCents = toCents(
+    roundToStep(payableCents / 100, currency.roundingStep),
+  );
+  const roundingCents = roundedCents - payableCents;
+  const beforeCents = toCents(Number(order.roundingAmount || 0));
+  order.roundingAmount = roundingCents / 100;
+  if (roundingCents !== beforeCents) {
+    order.total =
+      (toCents(Number(order.total || 0)) + roundingCents - beforeCents) / 100;
+  }
+}

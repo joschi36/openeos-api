@@ -68,7 +68,7 @@ import {
   type TokenOrderInput,
 } from '../tokens/token-rules';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
-import { applyOrderRounding } from '../orders/order-totals';
+import { applyRoundingDelta } from '../orders/order-totals';
 import { BatchPaymentDto } from './dto/batch-payment.dto';
 import { NO_ATTRIBUTION, type Attribution } from '../waiters/waiter-operator';
 
@@ -406,10 +406,14 @@ export function computeBatch(
         order.discountReason,
         dto.discountReason,
       );
-      // Nach dem Rabatt neu runden (CHF 0.05, vor dem Trinkgeld): jede
-      // Summe liegt auf dem Schritt, ihre Summe ist der Betrag der
-      // Sammelzahlung (Design §3).
-      applyOrderRounding(order, currency);
+      // Wie bisher: der Rabatt mindert die Summe. Danach die Rundung
+      // nachziehen (CHF 0.05, vor dem Trinkgeld): jede Summe liegt auf dem
+      // Schritt, ihre Summe ist der Betrag der Sammelzahlung (Design §3).
+      // Nur die Differenz der Rundung aendert `total` — EUR (Rundung 0)
+      // bleibt genau wie bisher, auch wenn `total` nicht aus den Teilen
+      // entsteht (aeltere oder importierte Bestellungen).
+      order.total = round2(Number(order.total) - applied[i]);
+      applyRoundingDelta(order, currency);
       order.taxTotal = orderTaxTotal(
         itemsOf(order.id),
         order.discountAmount,

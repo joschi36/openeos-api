@@ -8,7 +8,11 @@ import { Order, PaymentStatus } from '../../database/entities/order.entity';
 import { DeviceApiController } from '../devices/device-api.controller';
 import { buildReceiptTax, orderTaxTotal } from '../print-jobs/receipt-tax.util';
 import { recalcOrderTotals } from '../refunds/refunds.service';
-import { applyOrderRounding, payableBeforeRounding } from './order-totals';
+import {
+  applyOrderRounding,
+  applyRoundingDelta,
+  payableBeforeRounding,
+} from './order-totals';
 import { OrdersService } from './orders.service';
 
 jest.mock('uuid', () => ({
@@ -113,6 +117,58 @@ describe('applyOrderRounding', () => {
     applyOrderRounding(o, EUR);
     expect(o.roundingAmount).toBe(0);
     expect(o.total).toBe(13.33);
+  });
+});
+
+describe('applyRoundingDelta', () => {
+  it('EUR: leaves a drifted total exactly as the caller set it', () => {
+    // total passt nicht zu den Teilen (aeltere/importierte Bestellung).
+    const o = order({ subtotal: 9, discountAmount: 1, total: 9.3 });
+    applyRoundingDelta(o, EUR);
+    expect(o.roundingAmount).toBe(0);
+    expect(o.total).toBe(9.3);
+  });
+
+  it('CHF: moves total by the change of the rounding only', () => {
+    // Vorher 4.32 → 4.30 (Rundung −0.02); Rabatt 0.50 → 3.82 → 3.80.
+    const o = order({
+      subtotal: 4.32,
+      discountAmount: 0.5,
+      roundingAmount: -0.02,
+      total: 3.8,
+    });
+    applyRoundingDelta(o, CHF);
+    expect(o.roundingAmount).toBe(-0.02);
+    expect(o.total).toBe(3.8);
+
+    // 3.66 − 0.53 = 3.13 → 3.15 (Rundung +0.02), vorher −0.01.
+    const p = order({
+      subtotal: 3.66,
+      discountAmount: 0.53,
+      roundingAmount: -0.01,
+      total: 3.12,
+    });
+    applyRoundingDelta(p, CHF);
+    expect(p.roundingAmount).toBe(0.02);
+    expect(p.total).toBe(3.15);
+  });
+
+  it('CHF: equals applyOrderRounding when total is built from the parts', () => {
+    const parts = {
+      subtotal: 12.33,
+      discountAmount: 0.4,
+      pfandTotal: 2,
+      tipAmount: 1,
+    };
+    const full = order(parts);
+    applyOrderRounding(full, CHF);
+    // Gleiche Bestellung, total mit der alten Rundung fortgeschrieben.
+    const delta = order({ ...parts, roundingAmount: 0.02, total: 14.95 });
+    applyRoundingDelta(delta, CHF);
+    expect(delta).toMatchObject({
+      roundingAmount: full.roundingAmount,
+      total: full.total,
+    });
   });
 });
 
