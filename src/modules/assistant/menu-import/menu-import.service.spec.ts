@@ -585,7 +585,7 @@ describe('MenuImportService.apply', () => {
   });
 
   it('CHF: refuses prices and variant surcharges off the 0.05 step before writing', async () => {
-    const offStep = (patch: Record<string, unknown>) => ({
+    const withStepPatch = (patch: Record<string, unknown>) => ({
       categories: dto.categories,
       products: [{ ...dto.products[0], ...patch }],
     });
@@ -604,7 +604,7 @@ describe('MenuImportService.apply', () => {
       const ctx = setup({ currency: 'CHF' });
       dirs.push(ctx.uploadDir);
       await expect(
-        ctx.service.apply(ORG, EVENT, IMPORT, offStep(patch), user),
+        ctx.service.apply(ORG, EVENT, IMPORT, withStepPatch(patch), user),
       ).rejects.toMatchObject({
         response: {
           code: 'AMOUNT_NOT_ON_STEP',
@@ -621,12 +621,18 @@ describe('MenuImportService.apply', () => {
       ORG,
       EVENT,
       IMPORT,
-      offStep({ price: 2.52, action: 'skip' }),
+      withStepPatch({ price: 2.52, action: 'skip' }),
       user,
     );
     const eur = setup({ currency: 'EUR' });
     dirs.push(eur.uploadDir);
-    await eur.service.apply(ORG, EVENT, IMPORT, offStep({ price: 2.52 }), user);
+    await eur.service.apply(
+      ORG,
+      EVENT,
+      IMPORT,
+      withStepPatch({ price: 2.52 }),
+      user,
+    );
     expect(eur.created.map((c) => c.values)).toContainEqual(
       expect.objectContaining({ price: 2.52 }),
     );
