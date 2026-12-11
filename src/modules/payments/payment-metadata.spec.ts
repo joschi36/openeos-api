@@ -15,10 +15,9 @@ import { transactionManager } from './testing/transaction-manager';
 
 /*
  * Pruef- und Wiederholungsschluessel in `payments.metadata` setzt nur der
- * Server (Befund 5 im Review von #224): eine Zahlung der Verwaltung mit
- * `requestId`/`batchOrderIds` liesse sonst eine spaetere Sammelzahlung
- * der Kasse als Wiederholung erscheinen — nichts gebucht, Bestellungen
- * offen.
+ * Server: eine Zahlung der Verwaltung mit `requestId`/`batchOrderIds`
+ * liesse sonst eine spaetere Sammelzahlung der Kasse als Wiederholung
+ * erscheinen — nichts gebucht, Bestellungen offen.
  */
 
 const ORG_ID = '7d0c7a52-4f43-4a3e-9f8e-0f2b8f3f1a11';

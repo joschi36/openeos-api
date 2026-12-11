@@ -33,7 +33,7 @@ import { PaymentsService } from './payments.service';
  * Belastung und wird je Organisation nur einmal gebucht — nicht nur in der
  * Sammelzahlung und der Bestellung mit Zahlung (payments-batch.spec,
  * device-orders.spec), sondern auch bei Einzel- und Teilzahlung und beim
- * Markenverkauf (Finding 5, Review #224).
+ * Markenverkauf.
  */
 
 const ORG_ID = '7d0c7a52-4f43-4a3e-9f8e-0f2b8f3f1a11';

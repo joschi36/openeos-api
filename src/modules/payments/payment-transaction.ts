@@ -11,8 +11,8 @@ import { TokenTransaction } from '../../database/entities/token-transaction.enti
 
 /*
  * Eine Transaktions-ID einer Karten-/SumUp-Zahlung steht fuer genau eine
- * Belastung und wird je Organisation nur einmal gebucht (Design §3,
- * Review von #224 Befund 5). Gilt fuer jede Buchung, die eine solche ID
+ * Belastung und wird je Organisation nur einmal gebucht (Design §3).
+ * Gilt fuer jede Buchung, die eine solche ID
  * mitbringt: Sammelzahlung und Bestellung mit Zahlung (`settle`, dort mit
  * Erkennung von Wiederholungen), Einzel- und Teilzahlung (Kasse und
  * Verwaltung) und Markenverkauf per Karte/SumUp.
