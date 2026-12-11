@@ -20,12 +20,12 @@ import type { GatewayService } from '../gateway/gateway.service';
 import type { OrderPrintService } from '../print-jobs/order-print.service';
 import { TokenTransactionsService } from '../tokens/token-transactions.service';
 import {
-  CHARGED_PROVIDERS,
+  CHARGED_PAYMENT_METHODS,
   PAYMENT_TRANSACTION_LOCK_NAMESPACE,
   assertTransactionNotBooked,
   chargedTransactionId,
 } from './payment-transaction';
-import { CHARGED_PAYMENT_METHODS } from './payments-batch.service';
+import { CHARGED_PAYMENT_METHODS as BATCH_CHARGED } from './payments-batch.service';
 import { PaymentsService } from './payments.service';
 
 /*
@@ -122,14 +122,12 @@ function fakeManager(
 }
 
 describe('chargedTransactionId', () => {
-  it('only card and SumUp terminal carry a charge (as in the batch payment)', () => {
-    expect(Object.keys(CHARGED_PROVIDERS).sort()).toEqual(
-      [...CHARGED_PAYMENT_METHODS].sort(),
-    );
-    expect(CHARGED_PROVIDERS[PaymentMethod.CARD]).toBe(PaymentProvider.CARD);
-    expect(CHARGED_PROVIDERS[PaymentMethod.SUMUP_TERMINAL]).toBe(
-      PaymentProvider.SUMUP,
-    );
+  it('only card and SumUp terminal carry a charge, one set for batch and the other paths', () => {
+    expect([...CHARGED_PAYMENT_METHODS].sort()).toEqual([
+      PaymentMethod.CARD,
+      PaymentMethod.SUMUP_TERMINAL,
+    ]);
+    expect(BATCH_CHARGED).toBe(CHARGED_PAYMENT_METHODS);
   });
 
   it('trims the id and ignores other methods and empty ids', () => {

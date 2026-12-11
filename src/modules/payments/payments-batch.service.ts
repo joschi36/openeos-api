@@ -79,12 +79,16 @@ import { applyRoundingDelta } from '../orders/order-totals';
 import { BatchPaymentDto, BatchQuoteDto } from './dto/batch-payment.dto';
 import { clientPaymentMetadata } from './payment-metadata';
 import {
+  CHARGED_PAYMENT_METHODS,
   claimTransaction,
   lockAndFindBookedTransaction,
+  providerForMethod,
   transactionAlreadyBookedError,
   transactionIdOf,
 } from './payment-transaction';
 import { NO_ATTRIBUTION, type Attribution } from '../waiters/waiter-operator';
+
+export { CHARGED_PAYMENT_METHODS } from './payment-transaction';
 
 /**
  * Sammelzahlung der Kasse (Spezifikation §3.4, §5.2.3): mehrere offene
@@ -142,23 +146,6 @@ export function distributeDiscount(
     remaining -= take;
   }
   return applied;
-}
-
-function providerForMethod(method: PaymentMethod): PaymentProvider {
-  switch (method) {
-    case PaymentMethod.TOKENS:
-      return PaymentProvider.TOKENS;
-    case PaymentMethod.CARD:
-      return PaymentProvider.CARD;
-    case PaymentMethod.SUMUP_TERMINAL:
-    case PaymentMethod.SUMUP_ONLINE:
-      return PaymentProvider.SUMUP;
-    case PaymentMethod.TEST_CASH:
-    case PaymentMethod.TEST_CARD:
-      return PaymentProvider.TEST;
-    default:
-      return PaymentProvider.CASH;
-  }
 }
 
 function mergeReason(
@@ -230,19 +217,6 @@ export async function loadTenderTypes(
   }
   return types;
 }
-
-/**
- * Zahlarten, bei denen das Geld schon geflossen ist, wenn die Kasse bucht
- * (fremdes Kartengeraet, SumUp-Leser: erst belasten, dann buchen). Eine
- * solche Zahlung wird nie wegen ihres Betrags abgelehnt (Design §3): ein
- * Gast, der bezahlt hat, darf nicht mit einer unbuchbaren Bestellung
- * dastehen. Bar, Wertmarken und Testzahlungen koennen noch abgelehnt
- * werden — dort ist noch kein Geld geflossen.
- */
-export const CHARGED_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
-  PaymentMethod.CARD,
-  PaymentMethod.SUMUP_TERMINAL,
-]);
 
 /** Gesendete Felder, die nicht auf dem Schritt der Waehrung liegen. */
 function offStepInputs<K extends string>(

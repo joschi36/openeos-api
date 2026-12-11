@@ -26,15 +26,35 @@ import { TokenTransaction } from '../../database/entities/token-transaction.enti
 export const PAYMENT_TRANSACTION_LOCK_NAMESPACE = 41_204;
 
 /**
- * Zahlarten, deren Transaktions-ID eine schon erfolgte Belastung belegt,
- * und ihr Anbieter (wie `CHARGED_PAYMENT_METHODS` der Sammelzahlung).
+ * Zahlarten, bei denen das Geld schon geflossen ist, wenn die Kasse bucht
+ * (fremdes Kartengeraet, SumUp-Leser: erst belasten, dann buchen). Eine
+ * solche Zahlung wird nie wegen ihres Betrags abgelehnt (Design §3): ein
+ * Gast, der bezahlt hat, darf nicht mit einer unbuchbaren Bestellung
+ * dastehen. Bar, Wertmarken und Testzahlungen koennen noch abgelehnt
+ * werden — dort ist noch kein Geld geflossen.
  */
-export const CHARGED_PROVIDERS: Readonly<
-  Partial<Record<string, PaymentProvider>>
-> = {
-  [PaymentMethod.CARD]: PaymentProvider.CARD,
-  [PaymentMethod.SUMUP_TERMINAL]: PaymentProvider.SUMUP,
-};
+export const CHARGED_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
+  PaymentMethod.CARD,
+  PaymentMethod.SUMUP_TERMINAL,
+]);
+
+/** Anbieter einer Zahlart (`payments.payment_provider`). */
+export function providerForMethod(method: PaymentMethod): PaymentProvider {
+  switch (method) {
+    case PaymentMethod.TOKENS:
+      return PaymentProvider.TOKENS;
+    case PaymentMethod.CARD:
+      return PaymentProvider.CARD;
+    case PaymentMethod.SUMUP_TERMINAL:
+    case PaymentMethod.SUMUP_ONLINE:
+      return PaymentProvider.SUMUP;
+    case PaymentMethod.TEST_CASH:
+    case PaymentMethod.TEST_CARD:
+      return PaymentProvider.TEST;
+    default:
+      return PaymentProvider.CASH;
+  }
+}
 
 /** Gespeicherte Form einer Transaktions-ID (Leerzeichen zaehlen nicht). */
 export const transactionIdOf = (
@@ -49,7 +69,7 @@ export function chargedTransactionId(
   paymentMethod: string,
   providerTransactionId: string | null | undefined,
 ): string | null {
-  return CHARGED_PROVIDERS[paymentMethod]
+  return CHARGED_PAYMENT_METHODS.has(paymentMethod as PaymentMethod)
     ? transactionIdOf(providerTransactionId)
     : null;
 }
@@ -194,7 +214,7 @@ export async function assertTransactionNotBooked(
   await claimTransaction(
     manager,
     organizationId,
-    CHARGED_PROVIDERS[paymentMethod]!,
+    providerForMethod(paymentMethod as PaymentMethod),
     transactionId,
   );
 }
