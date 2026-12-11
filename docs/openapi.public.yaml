@@ -515,6 +515,7 @@ paths:
                     discountReason: null
                     refundedAmount: 0
                     pfandTotal: 2
+                    roundingAmount: 0
                     notes: null
                     priority: normal
                     fulfillmentType: table_service
@@ -559,6 +560,7 @@ paths:
                     discountReason: null
                     refundedAmount: 0
                     pfandTotal: 0
+                    roundingAmount: 0
                     notes: null
                     priority: normal
                     fulfillmentType: counter_pickup
@@ -870,9 +872,9 @@ paths:
             text/csv:
               schema:
                 type: string
-              example: "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung\r
+              example: "Bestellnummer;Tagesnummer;Datum;Uhrzeit;Veranstaltung;Status;Kanal;Ausgabe;Tisch;Gerät;Bedienung;Artikel;Zahlart;Zahlungsanbieter;Zahlungsreferenz;Zwischensumme;Rabatt;Pfand;Trinkgeld;Gesamt;Bezahlt;Erstattet;Erstattungsreferenz;Enthaltene MwSt;Testbestellung;Gastname;Anmerkung;Währung;Rundung\r
 
-                SF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR\r\n"
+                SF-0042;42;11.07.2026;20:04:58;Sommerfest;Abgeschlossen;Kasse;Am Tisch;A03;Kasse Festzelt 1;;3;Bar;;;12,50;0,00;2,00;0,00;14,50;14,50;0,00;;1,49;Nein;;;EUR;0,00\r\n"
       security:
         - *a5
         - API-token: []
@@ -2271,7 +2273,7 @@ paths:
       x-api-token-scope: read
   /api/organizations/{organizationId}/reports/sales:
     get:
-      description: "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). Schweizer Organisationen zusätzlich `pfand: { collected, refunded, net }` — Pfand ist dort kein Entgelt und steht nicht im MWST-Bericht. Scope `read` und Modulrecht Auswertung."
+      description: "Umsatz, Bestellungen und Durchschnittsbon im Zeitraum (`startDate`, `endDate`), optional je Veranstaltung und gruppiert (`groupBy`). `roundingTotal`: Summe der Rundungszeilen (CHF 0.05), im Umsatz enthalten, in EUR immer 0. Schweizer Organisationen zusätzlich `pfand: { collected, refunded, net }` — Pfand ist dort kein Entgelt und steht nicht im MWST-Bericht. Scope `read` und Modulrecht Auswertung."
       operationId: getSalesReport
       parameters:
         - name: eventId
@@ -2335,7 +2337,7 @@ paths:
       x-api-token-scope: read
   /api/organizations/{organizationId}/reports/vat:
     get:
-      description: "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung."
+      description: "Je Steuersatz: Warenwert, Pfand aus Verkäufen, Pfand-Rückgaben (negativ), Trinkgeld an den Verein, Brutto, enthaltene Umsatzsteuer und Netto im Zeitraum, optional je Veranstaltung. Pfand gehört zum Entgelt und steht beim Satz seiner Pfandart; Buchungen von vor 2026-11 ohne Satz und Rückgaben gegen den Pfand-Altsaldo stehen bei 0 %. Trinkgeld an den Verein (TrinkgeldAG) steht anteilig beim Satz der Ware, Trinkgeld angestellter Bedienungen (TrinkgeldAN) nur nachrichtlich in `employeeTips`. Steuerbefreite Organisationen (`vatExempt: true`): alles bei 0 % ohne Steuer. Die Rundung (CHF 0.05) steht wie auf dem Bon beim größten Warenanteil. Schweiz: Pfand ist kein Entgelt und fehlt hier ganz (siehe `pfand` im Umsatzbericht), jedes Trinkgeld steht nur nachrichtlich in `employeeTips`. Scope `read` und Modulrecht Auswertung."
       operationId: getVatReport
       parameters:
         - name: eventId
@@ -4701,7 +4703,7 @@ components:
         amount:
           type: number
           example: 2
-          description: Pfandbetrag pro Einheit in der Währung der Organisation
+          description: "Pfandbetrag pro Einheit in der Währung der Organisation (CHF: Vielfaches von 0.05, sonst 400 AMOUNT_NOT_ON_STEP)"
         vatRate:
           type: number
           example: 19
@@ -4728,7 +4730,7 @@ components:
         amount:
           type: number
           example: 2
-          description: Pfandbetrag pro Einheit in der Währung der Organisation
+          description: "Pfandbetrag pro Einheit in der Währung der Organisation (CHF: Vielfaches von 0.05, sonst 400 AMOUNT_NOT_ON_STEP)"
         vatRate:
           type: number
           example: 19
