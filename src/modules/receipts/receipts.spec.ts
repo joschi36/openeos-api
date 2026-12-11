@@ -126,9 +126,10 @@ describe('digital receipt document', () => {
     );
     expect(doc.rounding).toBe(-0.02);
     const lines = blocksToText(receiptBlocks(doc)).split('\n');
-    const total = lines.indexOf('GESAMT: CHF 11.98');
+    // Zahl und Zeichen mit U+00A0 wie jeder Betrag des digitalen Belegs.
+    const total = lines.indexOf('GESAMT: CHF\u00a011.98');
     expect(total).toBeGreaterThan(0);
-    expect(lines[total - 1]).toBe('Rundung: CHF -0.02');
+    expect(lines[total - 1]).toBe('Rundung: CHF\u00a0-0.02');
 
     // EUR (Rundung immer 0) und aeltere Auftraege ohne Feld: keine Zeile,
     // das Dokument bleibt wie bisher.
