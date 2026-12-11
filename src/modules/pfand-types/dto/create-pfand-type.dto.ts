@@ -26,6 +26,7 @@ export class CreatePfandTypeDto {
   amount: number;
 
   @ApiPropertyOptional({
+    type: Number,
     example: 19,
     nullable: true,
     description:
