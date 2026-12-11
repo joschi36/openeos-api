@@ -14,8 +14,7 @@ import {
   OrderItemStatus,
 } from '../../database/entities/order-item.entity';
 import { Order, PaymentStatus } from '../../database/entities/order.entity';
-import { needsServiceFeeDefault, serviceFeeOf } from '../refunds/refund-calc';
-import { TaxRatesService } from '../tax-rates/tax-rates.service';
+import { serviceFeeOf } from '../refunds/refund-calc';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
 import { Event, EventStatus } from '../../database/entities/event.entity';
 import { PrintJobsService } from './print-jobs.service';
@@ -115,9 +114,6 @@ export class OrderPrintService {
     private readonly printRoutingService: PrintRoutingService,
     @Optional()
     private readonly eventPhaseService?: EventPhaseService,
-    // Normalsatz des Landes fuer die Servicegebuehr ohne gespeicherten Satz.
-    @Optional()
-    private readonly taxRates?: TaxRatesService,
   ) {}
 
   /**
@@ -709,13 +705,7 @@ export class OrderPrintService {
     // Trinkgeld nur auf dem Beleg der Zahlung, die es gebracht hat (bei
     // Teilzahlungen nicht auf jedem Teilbeleg).
     const tip = await this.tipOfPayment(data.paymentId, data.order);
-    // Ohne gespeicherten Satz (Bestand) der Normalsatz des Landes.
-    const serviceFee = serviceFeeOf(
-      data.order,
-      needsServiceFeeDefault(data.order) && this.taxRates && org
-        ? await this.taxRates.countryStandardRate(org)
-        : undefined,
-    );
+    const serviceFee = serviceFeeOf(data.order);
     // Wertmarken dieser Zahlung: „bezahlt mit Wertmarken: n x 2,00 EUR“;
     // Einzweck-Marken ohne erneute MwSt (die stand auf dem Verkaufsbeleg).
     const tokens = await this.tokensOfPayment(data.paymentId);

@@ -296,17 +296,14 @@ describe('refund-calc with the country of the organization', () => {
     ]);
   });
 
-  it('service fee without stored rate: the given default (standard rate of the org)', () => {
-    expect(
-      serviceFeeOf({ serviceFee: 1, serviceFeeTaxRate: null }, 8.1),
-    ).toEqual({ amount: 1, rate: 8.1 });
-    expect(serviceFeeOf({ serviceFee: 1, serviceFeeTaxRate: 19 }, 8.1)).toEqual(
-      {
-        amount: 1,
-        rate: 19,
-      },
-    );
-    // Ohne Angabe wie bisher (Bestand).
-    expect(serviceFeeOf({ serviceFee: 1 })).toEqual({ amount: 1, rate: 19 });
+  it('service fee: the stored rate; legacy orders without one stay at 19 %', () => {
+    expect(serviceFeeOf({ serviceFee: 1, serviceFeeTaxRate: 8.1 })).toEqual({
+      amount: 1,
+      rate: 8.1,
+    });
+    expect(serviceFeeOf({ serviceFee: 1, serviceFeeTaxRate: null })).toEqual({
+      amount: 1,
+      rate: 19,
+    });
   });
 });

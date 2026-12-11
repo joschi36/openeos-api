@@ -144,10 +144,11 @@ export function discountFactor(
  * mit dem Regelsatz statt anteilig in den Saetzen der Waren. Steuerbefreit
  * (Kleinunternehmer) gilt wie fuer alles der § 19-Hinweis.
  *
- * Neue Bestellungen speichern den Normalsatz ihres Landes
+ * Neue Shop-Bestellungen speichern den Normalsatz ihres Landes
  * (`TaxRatesService.countryStandardRate`) in `serviceFeeTaxRate`. Dieser Wert
- * gilt nur noch fuer Bestand ohne gespeicherten Satz (alles deutsche
- * Bestellungen) und wo kein Normalsatz zur Hand ist.
+ * gilt nur fuer Bestand ohne gespeicherten Satz (alles deutsche
+ * Bestellungen) — ueberall gleich: Bon, Steuer der Bestellung, Erstattung,
+ * TSE und Berichte.
  */
 export const SERVICE_FEE_TAX_RATE = 19;
 
@@ -165,33 +166,17 @@ export function serviceFeeOf(
       }
     | null
     | undefined,
-  /** Satz ohne gespeicherten Wert: Normalsatz des Landes der Organisation. */
-  defaultRate: number = SERVICE_FEE_TAX_RATE,
 ): ServiceFeeLine | null {
   const amount = Number(order?.serviceFee) || 0;
   if (amount <= 0) return null;
   const rate = order?.serviceFeeTaxRate;
   return {
     amount,
-    rate: rate === null || rate === undefined ? defaultRate : Number(rate) || 0,
+    rate:
+      rate === null || rate === undefined
+        ? SERVICE_FEE_TAX_RATE
+        : Number(rate) || 0,
   };
-}
-
-/** Braucht `serviceFeeOf` fuer diese Bestellung einen Normalsatz? */
-export function needsServiceFeeDefault(
-  order:
-    | {
-        serviceFee?: number | string | null;
-        serviceFeeTaxRate?: number | string | null;
-      }
-    | null
-    | undefined,
-): boolean {
-  return (
-    (Number(order?.serviceFee) || 0) > 0 &&
-    (order?.serviceFeeTaxRate === null ||
-      order?.serviceFeeTaxRate === undefined)
-  );
 }
 
 /**

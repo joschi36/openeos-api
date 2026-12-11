@@ -19,7 +19,6 @@ import {
 } from './receipt-tax.util';
 import { serviceFeeOf } from '../refunds/refund-calc';
 import { DE_VAT_RULES } from '../../common/vat/country-vat-rules';
-import { seededTaxRatesService } from '../tax-rates/testing/seeded-tax-rates';
 
 jest.mock('uuid', () => ({
   v4: () => jest.requireActual<typeof import('crypto')>('crypto').randomUUID(),
@@ -501,8 +500,8 @@ describe('OrderPrintService receipt payload: tip per payment, service fee', () =
 
 /*
  * Laenderregeln auf dem Bon (Design §4a): Schweizer Organisationen weisen
- * Pfand und Trinkgeld ohne MWST aus; die Servicegebuehr ohne gespeicherten
- * Satz traegt den Normalsatz des Landes (TaxRatesService), nicht 19 %.
+ * Pfand und Trinkgeld ohne MWST aus. Die Servicegebuehr traegt ihren
+ * gespeicherten Satz; Bestand ohne Satz wie ueberall 19 %.
  */
 describe('OrderPrintService receipt payload: country VAT rules', () => {
   function setup(country: string | null, vatExempt = false) {
@@ -537,9 +536,6 @@ describe('OrderPrintService receipt payload: country VAT rules', () => {
         ]),
       ),
     } as unknown as Repository<OrderItem>;
-    // Echter TaxRatesService ueber den Saetzen der Migration.
-    const taxRates = seededTaxRatesService();
-    const countryStandardRate = jest.spyOn(taxRates, 'countryStandardRate');
     const service = new OrderPrintService(
       organizationRepository,
       orderItemRepository,
@@ -549,10 +545,8 @@ describe('OrderPrintService receipt payload: country VAT rules', () => {
       } as unknown as Repository<Event>,
       {} as PrintJobsService,
       {} as PrintRoutingService,
-      undefined,
-      taxRates,
     );
-    return { service, countryStandardRate };
+    return { service };
   }
 
   const data = (extra: Partial<Order> = {}) => ({
@@ -595,26 +589,28 @@ describe('OrderPrintService receipt payload: country VAT rules', () => {
     expect(p.tax_lines).toEqual([{ rate: 8.1, gross: 8, tax: 0.6, net: 7.4 }]);
   });
 
-  it('service fee without stored rate: standard rate of the org', async () => {
-    const { service, countryStandardRate } = setup('CH');
+  it('service fee with its stored rate (new CH shop orders: 8.1)', async () => {
+    const { service } = setup('CH');
     const p = await service.receiptPayload(
       'org-1',
-      data({ serviceFee: 1, serviceFeeTaxRate: null, total: 9 }),
+      data({ serviceFee: 1, serviceFeeTaxRate: 8.1, total: 9 }),
     );
-    expect(countryStandardRate).toHaveBeenCalled();
     // 5,00 Bier + 1,00 Gebuehr zu 8,1 % (Pfand und Trinkgeld ohne MWST)
     expect(p.tax_lines).toEqual([
       { rate: 8.1, gross: 6, tax: 0.45, net: 5.55 },
     ]);
   });
 
-  it('service fee with stored rate: no lookup', async () => {
-    const { service, countryStandardRate } = setup('CH');
-    await service.receiptPayload(
+  it('service fee without stored rate (legacy): 19 % as in taxTotal, TSE and refunds', async () => {
+    const { service } = setup('CH');
+    const p = await service.receiptPayload(
       'org-1',
-      data({ serviceFee: 1, serviceFeeTaxRate: 8.1, total: 9 }),
+      data({ serviceFee: 1, serviceFeeTaxRate: null, total: 9 }),
     );
-    expect(countryStandardRate).not.toHaveBeenCalled();
+    expect(p.tax_lines).toEqual([
+      { rate: 19, gross: 1, tax: 0.16, net: 0.84 },
+      { rate: 8.1, gross: 5, tax: 0.37, net: 4.63 },
+    ]);
   });
 
   it('org without country (VAT-liable): legacy fee at 19 %, same as the stored taxTotal', async () => {

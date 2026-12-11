@@ -4,9 +4,9 @@ import { countsOnly, ReportsService } from './reports.service';
 
 /*
  * Berichte fuer Schweizer Organisationen (Design §4a): Pfand als
- * eingenommen/ausgezahlt/offen statt in der MWST, Trinkgeld kein Entgelt,
- * Servicegebuehr ohne Satz zum Normalsatz des Landes. Deutsche Berichte
- * bleiben, wie sie waren.
+ * eingenommen/ausgezahlt/offen statt in der MWST, Trinkgeld kein Entgelt.
+ * Servicegebuehren ohne gespeicherten Satz (Bestand) stehen wie bisher bei
+ * 19 %. Deutsche Berichte bleiben, wie sie waren.
  */
 
 type Respond = (selects: string[], kind: 'one' | 'many' | 'count') => unknown;
@@ -76,11 +76,6 @@ function setup(country: 'CH' | 'DE', respond: Respond) {
   const members = {
     findOne: jest.fn(() => Promise.resolve({ role: 'admin' })),
   };
-  const taxRates = {
-    countryStandardRate: jest.fn(() =>
-      Promise.resolve(country === 'CH' ? 8.1 : 19),
-    ),
-  };
   const none = undefined as never;
   const service = new ReportsService(
     orders as never,
@@ -96,9 +91,8 @@ function setup(country: 'CH' | 'DE', respond: Respond) {
     none,
     { get: () => undefined } as never,
     organizations as never,
-    taxRates as never,
   );
-  return { service, taxRates };
+  return { service };
 }
 
 describe('sales report: Swiss Pfand', () => {
@@ -222,12 +216,12 @@ describe('VAT report by country', () => {
     goodsSelects.length = 0;
   });
 
-  it('CH: tips outside VAT, no Pfand, fee at the Swiss standard rate', async () => {
-    const { service, taxRates } = setup('CH', respond('CH'));
+  it('CH: tips outside VAT, no Pfand, fee at its stored rate (legacy fallback 19 as everywhere)', async () => {
+    const { service } = setup('CH', respond('CH'));
     const report = await service.getVatReport('org-1', {}, user);
-    expect(taxRates.countryStandardRate).toHaveBeenCalled();
-    expect(feeSelects.join(' ')).toContain(', 8.1)');
-    expect(feeSelects.join(' ')).not.toContain('19');
+    expect(feeSelects.join(' ')).toContain(
+      'COALESCE(order.serviceFeeTaxRate, 19)',
+    );
     expect(report.rows.map((r) => [r.rate, r.goods, r.tips])).toEqual([
       [8.1, 21, 0],
       [2.6, 10, 0],

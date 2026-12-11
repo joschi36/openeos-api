@@ -53,8 +53,7 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
  *   Trinkgeld einer angestellten Bedienung (TrinkgeldAN) bleibt aussen vor
  *   (`tip.toClub = false`). Steuerberater 2026-11-10, Fragen 3–5.
  * - Die Servicegebuehr des Shops ist eine eigene Leistung mit eigenem Satz
- *   (`serviceFee`, ohne gespeicherten Satz der Normalsatz des Landes, siehe
- *   `serviceFeeOf`); ein Rabatt mindert sie nicht.
+ *   (`serviceFee`, Standard 19 %); ein Rabatt mindert sie nicht.
  * - Laenderregeln (`rules`, Standard Deutschland): in der Schweiz ist Pfand
  *   kein Entgelt und Trinkgeld steht dem Personal zu — beides bleibt
  *   aussen vor (Design §4a). Positionen mit 0 % bekommen nie eine Zeile.

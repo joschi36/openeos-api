@@ -18,7 +18,6 @@ import {
   Event,
 } from '../../database/entities';
 import { GatewayModule } from '../gateway/gateway.module';
-import { TaxRatesModule } from '../tax-rates/tax-rates.module';
 
 @Module({
   imports: [
@@ -34,8 +33,6 @@ import { TaxRatesModule } from '../tax-rates/tax-rates.module';
       Event,
     ]),
     forwardRef(() => GatewayModule),
-    // Normalsatz des Landes (Servicegebuehr ohne gespeicherten Satz).
-    TaxRatesModule,
   ],
   controllers: [PrintJobsController],
   providers: [

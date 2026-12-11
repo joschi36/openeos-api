@@ -16,12 +16,7 @@ export interface SmallBusinessStatus {
   /** Nur fuer Kleinunternehmer in Deutschland: ab 80 % `approaching`, darueber `exceeded`. */
   warning: 'approaching' | 'exceeded' | null;
 }
-import {
-  Injectable,
-  Logger,
-  ForbiddenException,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, Logger, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -53,7 +48,6 @@ import { PaymentTransactionStatus } from '../../database/entities/payment.entity
 import { PrintJobStatus } from '../../database/entities/print-job.entity';
 import { QueryReportsDto, ReportExportFormat } from './dto';
 import { vatRulesFor } from '../../common/vat/country-vat-rules';
-import { TaxRatesService } from '../tax-rates/tax-rates.service';
 import { ErrorCodes, ErrorReasons } from '../../common/constants/error-codes';
 import {
   OPERATING_MODE_SELECT,
@@ -351,9 +345,6 @@ export class ReportsService {
     private readonly configService: ConfigService,
     @InjectRepository(Organization)
     private readonly organizationRepository: Repository<Organization>,
-    /* Normalsatz des Landes fuer Servicegebuehren ohne gespeicherten Satz;
-       ohne (Tests, die den Dienst von Hand bauen) die deutschen 19 %. */
-    @Optional() private readonly taxRates?: TaxRatesService,
   ) {}
 
   /**
@@ -721,13 +712,9 @@ export class ReportsService {
     });
     const vatExempt = organization?.settings?.vatExempt !== false;
     const rules = vatRulesFor(organization?.country);
-    // Servicegebuehr ohne gespeicherten Satz: Normalsatz des Landes (DE 19).
-    const feeRate = Number(
-      this.taxRates
-        ? await this.taxRates.countryStandardRate(organization ?? {})
-        : SERVICE_FEE_TAX_RATE,
-    );
-    const feeRateSql = `COALESCE(order.serviceFeeTaxRate, ${Number.isFinite(feeRate) ? feeRate : SERVICE_FEE_TAX_RATE})`;
+    // Servicegebuehr ohne gespeicherten Satz (Bestand, deutsch): 19 % wie
+    // auf Bon, TSE und Erstattung.
+    const feeRateSql = `COALESCE(order.serviceFeeTaxRate, ${SERVICE_FEE_TAX_RATE})`;
 
     const goodsRows = await this.soldItemsQuery(organizationId, queryDto)
       .select('item.taxRate', 'rate')

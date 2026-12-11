@@ -263,9 +263,10 @@ stays defined for a later reviewed row.
   payload); `openeos-web/src/lib/tax-rates.ts` is deleted and the product
   form, token admin and menu import read from the API.
 - Hardcoded 19 % fallbacks become "standard rate of the org's country
-  (today)": service-fee default
-  (`receipt-tax.util.ts`; `SERVICE_FEE_TAX_RATE` in `refund-calc.ts` only
-  for legacy orders without a stored rate), `pfand-policy.ts`
+  (today)": the service-fee rate stored on new shop orders
+  (`SERVICE_FEE_TAX_RATE` 19 in `refund-calc.ts` stays for legacy orders
+  without a stored rate, all German — receipt, taxTotal, refunds, TSE and
+  reports alike), `pfand-policy.ts`
   (`fallbackRate`), template default `tax_rate|default("19")`. The
   tip-without-goods rate (`tipByRate` in `refund-calc.ts`) stays 19 % as
   on the sale side (only reached where tips are taxable, i.e. not in CH). The
