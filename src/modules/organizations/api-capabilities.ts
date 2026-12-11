@@ -13,9 +13,22 @@
  *   Server: `roundingAmount` an der Bestellung (in `total` enthalten),
  *   400 AMOUNT_NOT_ON_STEP fuer Betraege ausserhalb des Schritts,
  *   Rundungszeile auf Bon, Bericht und Export.
+ * - `payment-quote`: der Server nennt den Zahlbetrag
+ *   (`POST /device-api/orders/quote`), `expectedTotal` und `requestId` an
+ *   Sammelzahlung und Bestellung mit Zahlung (Antwort `replayed` bzw.
+ *   `paymentReplayed`), 409 PAYABLE_TOTAL_MISMATCH /
+ *   PAYMENT_TRANSACTION_ALREADY_BOOKED, Pruefmarkierung `reviewRequired`
+ *   mit Filter und `POST …/orders/:orderId/review/resolve`. Ohne die
+ *   Faehigkeit lehnt die API `expectedTotal`/`requestId` als unbekannte
+ *   Felder ab (400).
  *
  * Nur ergaenzen, nie umbenennen: Clients pruefen auf den Namen.
  */
-export const API_CAPABILITIES = ['currency', 'tax-rates', 'rounding'] as const;
+export const API_CAPABILITIES = [
+  'currency',
+  'tax-rates',
+  'rounding',
+  'payment-quote',
+] as const;
 
 export type ApiCapability = (typeof API_CAPABILITIES)[number];

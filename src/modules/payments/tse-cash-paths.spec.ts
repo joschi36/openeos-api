@@ -331,7 +331,12 @@ describe('Alle Funktionen in Deutschland ohne TSE — Kasse (DeviceApiController
   it('GET /device-api/organization: lists the API capabilities for the till', async () => {
     const { controller } = setup('de_new');
     const { data } = await controller.getOrganization(device);
-    expect(data.capabilities).toEqual(['currency', 'tax-rates', 'rounding']);
+    expect(data.capabilities).toEqual([
+      'currency',
+      'tax-rates',
+      'rounding',
+      'payment-quote',
+    ]);
   });
 });
 

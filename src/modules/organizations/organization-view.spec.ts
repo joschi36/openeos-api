@@ -83,7 +83,7 @@ const DERIVED = {
     serialNumber: 'ab'.repeat(32),
     clientId: 'OEOS-05E0C31E9B3A',
   },
-  capabilities: ['currency', 'tax-rates', 'rounding'],
+  capabilities: ['currency', 'tax-rates', 'rounding', 'payment-quote'],
 };
 
 describe('OrganizationViewService', () => {
@@ -169,19 +169,30 @@ describe('OrganizationViewService currency', () => {
 });
 
 describe('OrganizationViewService capabilities', () => {
-  it('view() and derived() list what this API can do (currency, tax-rates, rounding)', async () => {
+  it('view() and derived() list what this API can do (currency, tax-rates, rounding, payment-quote)', async () => {
     const service = new OrganizationViewService();
     const org = germanWithTse();
     const view = await service.view(org);
     const derived = await service.derived(org);
-    expect(view.capabilities).toEqual(['currency', 'tax-rates', 'rounding']);
-    expect(derived.capabilities).toEqual(['currency', 'tax-rates', 'rounding']);
+    expect(view.capabilities).toEqual([
+      'currency',
+      'tax-rates',
+      'rounding',
+      'payment-quote',
+    ]);
+    expect(derived.capabilities).toEqual([
+      'currency',
+      'tax-rates',
+      'rounding',
+      'payment-quote',
+    ]);
     // Jede Antwort eine eigene Liste (nie die Konstante selbst).
     view.capabilities.push('x' as never);
     expect((await service.view(org)).capabilities).toEqual([
       'currency',
       'tax-rates',
       'rounding',
+      'payment-quote',
     ]);
   });
 });
