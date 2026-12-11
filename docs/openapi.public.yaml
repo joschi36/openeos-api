@@ -5817,7 +5817,8 @@ components:
           default: multi_purpose
           description: "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
         vatRate:
-          type: object
+          type: number
+          nullable: true
           example: 19
           description: "Nur Einzweckgutschein: der eine Steuersatz, für den die Marke gilt."
         eventId:
@@ -5865,7 +5866,8 @@ components:
           default: multi_purpose
           description: "`multi_purpose` = Mehrzweckgutschein (Standard, § 3 Abs. 15 UStG: Steuer bei Einlösung); `single_purpose` = Einzweckgutschein (§ 3 Abs. 14 UStG: nur für Artikel mit genau einem Steuersatz, Steuer beim Verkauf). Schweiz: dieselbe Mechanik als Wertgutschein (Standard) bzw. Leistungsgutschein (MWST-Info 04 Ziff. 2.7.6); eine Marke für alkoholische und alkoholfreie Getränke ist ein Wertgutschein (ESTV, Beispiel 4)."
         vatRate:
-          type: object
+          type: number
+          nullable: true
           example: 19
           description: "Nur Einzweckgutschein: der eine Steuersatz, für den die Marke gilt."
         eventId:

@@ -48,6 +48,8 @@ export class CreateTokenTypeDto {
   kind?: TokenKind;
 
   @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
     example: 19,
     description:
       'Nur Einzweckgutschein: der eine Steuersatz, für den die Marke gilt.',

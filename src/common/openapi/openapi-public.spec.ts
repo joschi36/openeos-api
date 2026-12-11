@@ -193,14 +193,19 @@ describe('docs/openapi.public.json', () => {
     expect(missing).toEqual([]);
   });
 
-  it('nullable numbers are typed as number, not object (Pfand vatRate)', () => {
+  it('nullable numbers are typed as number, not object (Pfand and token-type vatRate)', () => {
     // Ohne `type` macht Swagger aus `number | null` ein `object`; generierte
     // Clients der API-Token-Nutzer bekaemen den falschen Typ.
     const schemas = (spec.components?.schemas ?? {}) as Record<
       string,
       { properties?: Record<string, { type?: string; nullable?: boolean }> }
     >;
-    for (const name of ['CreatePfandTypeDto', 'UpdatePfandTypeDto']) {
+    for (const name of [
+      'CreatePfandTypeDto',
+      'UpdatePfandTypeDto',
+      'CreateTokenTypeDto',
+      'UpdateTokenTypeDto',
+    ]) {
       expect(schemas[name]?.properties?.vatRate).toMatchObject({
         type: 'number',
         nullable: true,
