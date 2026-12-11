@@ -392,7 +392,7 @@ describe('roundingRateOf: fixed item order for ties (createdAt, then id)', () =>
 describe('steppedItemsRefund (CHF 0.05: each refund on the step, the last takes the rest)', () => {
   const CHF = 5;
   const EUR = 1;
-  // 4.32 + 4.32 + 3.68 = 12.32 → 12.30 (Rundung −0.02), Review Focus 3.
+  // 4.32 + 4.32 + 3.68 = 12.32 → 12.30 (Rundung −0.02).
   const make = (prices = [4.32, 4.32, 3.68], deposit = 0) =>
     prices.map((price, index) =>
       item({

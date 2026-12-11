@@ -28,8 +28,8 @@ import { RefundsService, recalcOrderTotals } from './refunds.service';
 
 /*
  * CHF (5 Rappen): Erstattungen nach Positionen liegen auf dem Schritt, die
- * letzte nimmt den Rest (Review Focus 3); Storno des unbezahlten Rests nach
- * gerundeten Teilzahlungen (Task 11 Review). Echte RefundsService-Logik
+ * letzte nimmt den Rest; Storno des unbezahlten Rests nach
+ * gerundeten Teilzahlungen. Echte RefundsService-Logik
  * ueber einen Manager im Speicher.
  */
 
@@ -208,7 +208,7 @@ function setup(state: State) {
 
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 
-describe('Refunds by item with 5-Rappen rounding (Review Focus 3)', () => {
+describe('Refunds by item with 5-Rappen rounding', () => {
   function paidOrder(currency: Currency, tipAmount = 0): State {
     const items = [
       orderItem('item-1', 4.32),
@@ -280,7 +280,7 @@ describe('Refunds by item with 5-Rappen rounding (Review Focus 3)', () => {
   });
 });
 
-describe('Cancelling the unpaid rest after rounded split parts (Task 11 review)', () => {
+describe('Cancelling the unpaid rest after rounded split parts', () => {
   it('CHF 4.33 + 4.33 paid by item, the unpaid 3.69 cancelled: no refund required', async () => {
     // 4.33 + 4.33 + 3.69 = 12.35 (keine Rundung).
     const items = [

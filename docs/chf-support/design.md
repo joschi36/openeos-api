@@ -415,10 +415,15 @@ currency/country mapping):
   `withTseBlock` on receipts), so a German club never gets a rewritten
   template that might fail to render (receipt obligation, § 146a Abs. 2
   AO). For EUR the patches would change nothing printed anyway (rounding
-  0, `MwSt`, no MWST number). Specs pin this byte for byte against what
-  dev serves, for the built-ins and for designer templates generated with
-  `template-generator.ts` (old and new layout,
-  `print-jobs/testing/designer-templates.fixture.json`); rendering those
+  0, `MwSt`, no MWST number). Specs pin the organization's own templates
+  byte for byte against what dev serves (designer templates generated
+  with `template-generator.ts`, old and new layout, and dev's former
+  built-ins stored as own templates;
+  `print-jobs/testing/designer-templates.fixture.json`). The built-in
+  templates themselves are new text in this release (`currency.ascii`,
+  hidden `Rundung` row at 0, `tax_word`); for EUR they render the same
+  output as dev's (checked with the printer agent's renderer at 32/42/48
+  columns for receipt, refund receipt and order ticket); rendering those
   fixtures (EUR before/after, CHF at 32/42/48 columns) belongs in the
   printer agent's golden tests, the API has no Jinja2 renderer. Also
   update `template-generator.ts` so newly saved layouts include both. No

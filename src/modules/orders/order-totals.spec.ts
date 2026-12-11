@@ -287,7 +287,7 @@ describe('OrdersService.recalculateOrderTotals (CHF)', () => {
     expect(saved.taxTotal).toBe(0.74);
   });
 
-  it('Review Focus 2: cancelling an item on a partly paid order re-rounds; open balance on step and ≥ 0', async () => {
+  it('cancelling an item on a partly paid order re-rounds; open balance on step and ≥ 0', async () => {
     // 12,32 → 12,30 (Rundung −0,02), 4,30 schon bezahlt; Position 3
     // (3,68, unbezahlt) wird an der Kasse storniert.
     const current = swissOrder({
@@ -349,7 +349,7 @@ describe('DeviceApiController.recalculateOrderTotals (CHF)', () => {
 });
 
 describe('recalcOrderTotals after a cancellation (refunds.service)', () => {
-  it('Review Focus 2: partly paid CHF order, item cancelled → re-rounded, open balance on step and ≥ 0', () => {
+  it('partly paid CHF order, item cancelled → re-rounded, open balance on step and ≥ 0', () => {
     const o = swissOrder({ paidAmount: 4.3 } as Partial<Order>);
     const items = o.items;
     items[0].paidQuantity = 1;

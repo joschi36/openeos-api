@@ -341,7 +341,7 @@ describe('builtin templates: Swiss receipt content', () => {
  * `|currency(currency.ascii)` — aeltere Agenten drucken damit „CHF“ (mit
  * deutschen Trennzeichen), neuere lesen die Definition aus dem Auftrag.
  * Auftraege von vor dem Deploy haben kein `currency`: die Vorlage setzt
- * dann EUR ein (Review Focus 5) und druckt wie bisher.
+ * dann EUR ein und druckt wie bisher.
  */
 describe('builtin templates: currency and rounding row', () => {
   /** `|currency` ohne Argument (nicht `currency_short`, nicht `currency(`). */
@@ -824,7 +824,7 @@ describe('EUR organizations: own templates go out exactly as on dev', () => {
     },
   );
 
-  it('builtin templates: served unchanged next to own ones, and alone', () => {
+  it('builtin templates: served as this release defines them, next to own ones and alone', () => {
     const own = fixtures.filter((f) => f.form === 'generated');
     const map = agentTemplateMap(
       own.map((f) => ({ type: f.type, template: stored(f) })),

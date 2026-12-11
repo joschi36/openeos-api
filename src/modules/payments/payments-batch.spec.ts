@@ -748,7 +748,7 @@ describe('PaymentsBatchService.payBatch — Testzahlungen („Bar (Test)“, „
 });
 
 /*
- * 5-Rappen-Rundung (Design §3, Review Focus 1): der Rabatt wird gierig von
+ * 5-Rappen-Rundung (Design §3): der Rabatt wird gierig von
  * hinten verteilt; jede Bestellung wird danach (vor dem Trinkgeld) neu
  * gerundet, jede Summe liegt auf 0.05 und die Summen ergeben den Betrag
  * der Sammelzahlung.
@@ -778,7 +778,7 @@ describe('PaymentsBatchService.payBatch — CHF rounding', () => {
     }
   }
 
-  it('Review Focus 1: 3 orders (4.30, 4.30, 3.70), cashier discount 0.50', async () => {
+  it('3 orders (4.30, 4.30, 3.70), cashier discount 0.50', async () => {
     const { db, pay } = swiss();
     threeOrders(db, [
       ['o1', 4.3, 4.3, 0],
@@ -801,7 +801,7 @@ describe('PaymentsBatchService.payBatch — CHF rounding', () => {
     expect(db.payments.every((p) => onStep(p.amount))).toBe(true);
   });
 
-  it('Review Focus 1: off-step prices (4.32, 4.32, 3.66) are re-rounded after distributeDiscount', async () => {
+  it('off-step prices (4.32, 4.32, 3.66) are re-rounded after distributeDiscount', async () => {
     const { db, pay, gateway } = swiss();
     // Beim Anlegen gerundet: 4,30 / 4,30 / 3,65.
     threeOrders(db, [
